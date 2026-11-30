@@ -7,7 +7,7 @@ Clerk provides a remote [Model Context Protocol (MCP)](https://modelcontextproto
 
 The Clerk MCP server provides:
 
-- **Account tools**: Create and configure applications, manage users, inspect Organizations and memberships, and set up production instances in your Clerk workspace.
+- **Account tools**: Create and configure applications, manage users, inspect Organizations and memberships, and set up production instances in your Clerk workspaces.
 - **SDK snippet tools**: Ready-to-use code patterns for common Clerk features.
 
 All tools require you to [sign in](#sign-in-with-your-clerk-account) with your Clerk account.
@@ -17,21 +17,31 @@ All tools require you to [sign in](#sign-in-with-your-clerk-account) with your C
 The server requires you to sign in with the Clerk account you use for the Clerk Dashboard. Your AI client starts sign-in when it connects to the server, as shown in the [setup instructions](#set-up-your-ai-client) for each client. Sign-in opens your browser so you can:
 
 1. Sign in to Clerk.
-1. Select the workspace your agent can access.
+1. Select the workspaces your agent can access, up to five. If you select more than one, see [Work with several workspaces](#work-with-several-workspaces).
 1. Review the requested permissions and select **Allow**.
 
-Your client stores this access, so you don't need to sign in each time it connects. The server acts as you in the selected workspace, so it can only do what your [workspace Role](/docs/guides/dashboard/manage-team-access) allows. It requests the following permissions:
+Your client stores this access, so you don't need to sign in each time it connects. The server acts as you in the workspaces you selected, and in each one it can only do what your [workspace Role](/docs/guides/dashboard/manage-team-access) allows. It requests the following permissions:
 
 | Scope | Allows the server to |
 | - | - |
-| `user:org:read` | Identify the workspace you selected |
-| `applications:read` | Read the applications in that workspace, including their native apps, redirect URLs, and agent feedback |
+| `user:org:read` | Identify the workspaces you selected |
+| `applications:read` | Read the applications in your selected workspaces, including their native apps, redirect URLs, and agent feedback |
 | `applications:manage` | Create and rename applications, create production instances, register native apps, allowlist redirect URLs, and read and change instance configuration, such as OAuth credentials |
 | `users:read` | List and get the users of an instance |
 | `users:manage` | Create users, update their profiles and metadata, and set whether they bypass [Device Trust](/docs/guides/protect/device-trust) (`bypass_client_trust`) |
 | `organizations:read` | List Organizations, and list memberships when `users:read` is also granted |
 | `application_domains:read` | Read domains, the DNS records they need, and their verification status |
 | `application_domains:manage` | Start a DNS check for a domain |
+
+### Work with several workspaces
+
+If you select more than one workspace when you sign in, each request that reads or changes your Clerk account acts in one of them. Name the workspace in your request, for example, "List the applications in the Acme workspace". If you don't, the tool refuses the request and returns the workspaces the connection covers, so your agent can ask you which one you mean. The exception is `whoami`, which answers for the default workspace.
+
+To see which workspaces the connection covers, ask your agent to run `whoami`. It lists each one's ID and name and marks the default. The default is your active workspace at sign-in if you selected it. Otherwise, it's the first workspace you selected, in the order the list showed them.
+
+Refer to a workspace by its name or its ID. A name must match the whole name of exactly one workspace, and case doesn't matter. The names are the ones your workspaces had when you signed in, so after you rename a workspace, use its ID or sign in again. If two of the workspaces have the same name, use the ID.
+
+If you're removed from a workspace after you connect, requests for that workspace fail, and the other workspaces keep working.
 
 ## Set up your AI client
 
@@ -246,9 +256,11 @@ Select your AI client below to see its setup instructions.
 
 Tools that make changes are marked as such, so your AI client can ask you before it runs them.
 
+Every account tool except `submit_feedback` accepts an optional `workspace` input, which is the workspace's ID or name. Your agent needs it only when your connection covers more than one workspace. See [Work with several workspaces](#work-with-several-workspaces).
+
 | Tools | Description |
 | - | - |
-| `whoami` | Show the connected user, workspace, and granted permissions. |
+| `whoami` | Show the connected user, the workspaces the connection covers, and granted permissions. |
 | `list_applications`, `get_application`, `create_application`, `update_application` | List, inspect, create, and rename applications. Results include each instance's [Publishable Key](!publishable-key). `create_application` can also return the new instance's encrypted [Secret Key](!secret-key). See [how to get it](#get-the-secret-key-for-a-new-instance). |
 | `get_instance_config`, `get_instance_config_schema`, `patch_instance_config`, `put_instance_config` | Read, update, or replace instance configuration, and read its schema. Preview changes with a dry run. |
 | `list_native_applications`, `create_ios_application`, `create_android_application`, `enable_native_api` | List the iOS and Android apps registered with an instance, register new ones, and turn on the instance's Native API. |
@@ -321,11 +333,11 @@ We recommend that all developers building with Clerk use the MCP server to get t
 
 ### Why do I need to sign in?
 
-The server works with your Clerk account, so it needs to know who you are and which workspace to use. Sign-in uses OAuth, so your AI client never handles your Clerk password.
+The server works with your Clerk account, so it needs to know who you are and which workspaces to use. Sign-in uses OAuth, so your AI client never handles your Clerk password.
 
 ### How do I switch workspaces?
 
-Sign out of the Clerk MCP server in your AI client, then connect again and select a different workspace. If your client connects through `mcp-remote`, sign out by deleting the `~/.mcp-auth` folder and restarting the client. This signs you out of every server you connect to through `mcp-remote`.
+If you selected several workspaces when you signed in, name the one you want in your request. You don't need to sign in again to switch between them. To add or remove workspaces, sign out of the Clerk MCP server in your AI client, then connect again and select a different set. If your client connects through `mcp-remote`, sign out by deleting the `~/.mcp-auth` folder and restarting the client. This signs you out of every server you connect to through `mcp-remote`.
 
 ### Can the MCP server give my agent my Secret Keys?
 
@@ -337,11 +349,11 @@ No other tool returns Secret Keys, and the server redacts sensitive values when 
 
 ### Why does a tool return a permission error?
 
-Your [workspace Role](/docs/guides/dashboard/manage-team-access) doesn't allow the request, or your connection is missing a permission the tool needs. To grant a missing permission, sign out of the Clerk MCP server in your AI client and connect again. If the error persists, ask a workspace Owner or Admin to check your Role.
+Your [workspace Role](/docs/guides/dashboard/manage-team-access) doesn't allow the request in the workspace it acts in, or your connection is missing a permission the tool needs. To grant a missing permission, sign out of the Clerk MCP server in your AI client and connect again. If the error persists, ask a workspace Owner or Admin to check your Role.
 
 ### What does `submit_feedback` send to Clerk?
 
-Your agent can call `submit_feedback` when a Clerk task fails or needs a workaround, or when you ask it to report a problem. The report describes what your agent tried and what went wrong, and includes your user and workspace IDs. The server redacts recognizable credentials, such as API keys and tokens, before it stores the report.
+Your agent can call `submit_feedback` when a Clerk task fails or needs a workaround, or when you ask it to report a problem. The report describes what your agent tried and what went wrong, and includes your user ID and your AI client's OAuth client ID. The server redacts recognizable credentials, such as API keys and tokens, before it stores the report.
 
 ### What does the MCP server send to Clerk about tool calls?
 

@@ -7,9 +7,9 @@ Clerk rate limits certain endpoints to help protect users against brute-force at
 
 ## Errors
 
-If you receive a `429` error code, you have been rate limited. All subsequent requests to that specific endpoint will be blocked for a given amount of time.
+If you receive a `429` error code, Clerk has rate limited your request. Clerk blocks further requests to that endpoint for a set amount of time, and the response includes the `Retry-After` header with the number of seconds until the block expires.
 
-Requests that have been rate limited will receive the `Retry-After` response header, which contains the number of seconds after which the block expires.
+The [Organization invitation email limits](#organization-invitation-emails) are the exception. They count emails per sender and per recipient instead of requests per endpoint, so their `429` responses have no `Retry-After` header.
 
 ## Frontend API requests
 
@@ -137,3 +137,24 @@ The following endpoints have their own rate limits. Any endpoint not listed belo
 
 > [!NOTE]
 > The `currentUser()` helper uses the `GET /v1/users/me` endpoint, so it is subject to the respective rate limits.
+
+## Organization invitation emails
+
+To stop spam sent through Organization invitations, Clerk limits how many invitation emails a single sender can send over a rolling period. This limit is separate from the request rate limits above. It covers invitations from both the Frontend API and the Backend API.
+
+- Invitations created by a signed-in user, such as through the [`<OrganizationProfile />`](/docs/reference/components/organization/organization-profile) component or the [`inviteMember()`](/docs/reference/objects/organization#invitemember) method, count against that user, across every Organization they invite to.
+- Invitations created with the Backend API count against the Organization that the invitations are for.
+
+When a sender reaches the limit, Clerk returns a `429` error with the code `organization_invitation_volume_limit_exceeded` and creates none of the invitations in that request. This response doesn't include a `Retry-After` header. The sender can invite again once earlier invitations age out of the period, so retrying right away fails.
+
+When too many invitations go to one email address, Clerk returns a `429` error with the code `organization_invitation_rate_limit_exceeded` instead.
+
+The following invitations don't count toward the limit:
+
+- Invitations created with `notify` set to `false`, since Clerk sends no email for them
+- Invitations to the reserved example domains `example.com`, `example.net`, and `example.org`, or their subdomains, so test suites can create invitations without reaching the limit
+- Invitations to [test email addresses](/docs/guides/development/testing/test-emails-and-phones#email-addresses) while test mode is enabled, since Clerk doesn't send them
+
+If you deliver invitation emails yourself, by turning off [**Delivered by Clerk**](/docs/guides/customizing-clerk/email-sms-templates#email-template-settings) for the invitation template, Clerk counts them toward the limit but never blocks them.
+
+Revoked invitations still count toward the limit. If your application legitimately needs to send more invitations than the limit allows, [contact support](/contact/support).

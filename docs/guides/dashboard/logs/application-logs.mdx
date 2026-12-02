@@ -39,6 +39,32 @@ The **actor** is whoever triggered the event: a user, a Dashboard user, a [Secre
 
 Older events keep the subject they were recorded with, so filtering by subject can miss them.
 
+## Protect decisions
+
+To see the decision behind a [Protect event](#protect-events), such as `protect.sign_up.blocked` or `protect.sign_in.challenged`, select the event in the Clerk Dashboard. When the event's payload has a `trace_id`, its details include a **Protect decision** section with:
+
+- **Outcome**: **Blocked**, **Challenged**, or **Allowed**. The decision behind a `protect.decision.shadowed` event, which Protect recorded without enforcing, reads **Would have blocked (not enforced)** or **Would have challenged (not enforced)**.
+- **Protection**: The [protection](/docs/guides/protect/protections/overview) that made the decision. If a rule specific to your instance made it instead, the section shows **Matched rule** and a **Rule ID** you can copy, or only the **Rule ID** when the rule can't be found, such as after it's deleted. A decision made by one of Clerk's own rules, which you can't view or change, shows neither.
+- **Request type**: **Sign-up**, **Sign-in**, **SMS**, or **Email**.
+- **Network**: The name and autonomous system number (ASN) of the network the request came from.
+- **Country**: The country the request came from, as a country code (e.g., `US`).
+
+The section leaves out any row Protect has no value for.
+
+If the section reads **No matching Protect decision found**, the Dashboard couldn't match the event to a decision. Protect keeps decisions for a limited time, which can be shorter than your plan's [log retention](/docs/guides/dashboard/logs/overview#plans-and-retention). For an event that just happened, the decision might not be stored yet, so wait a minute and open the event again. If the section reads **Could not load Protect decision**, select **Try again**.
+
+### Find the decision behind a reference code
+
+When a blocked user sees [the screen with a reference code](/docs/guides/protect/protections/overview#what-blocked-users-see), that code is the `trace_id` in the payload of the event for that block. Ask the user for their code to see which protection or rule blocked them.
+
+The Dashboard's **Trace ID** filter doesn't match the reference code. It matches the event's own top-level `trace_id`, which identifies the request. To find the event from a reference code, filter by the payload field with the [Clerk CLI](#query-logs-from-the-cli). The `protect.sign_*` type matches both sign-up and sign-in events, so one command finds the code from either flow. The code must match exactly, including case.
+
+```sh {{ filename: 'terminal' }}
+clerk logs --type 'protect.sign_*' --payload-filter trace_id=<reference_code> --json
+```
+
+The output includes the event's top-level `trace_id`. In the Dashboard, enter that value in the **Trace ID** filter on the [**Application Logs**](https://dashboard.clerk.com/~/application-logs) page. The filter shows every event from that request, so select the Protect event among them to see its **Protect decision**.
+
 ## Access Application Logs with the Backend API
 
 You can also access Application Logs through the [Backend API](/docs/reference/backend-api/tag/logs){{ target: '_blank' }} using the `GET /v1/logs` endpoint. Use it to investigate specific events and debug issues, whether you call the endpoint directly or through an AI agent.

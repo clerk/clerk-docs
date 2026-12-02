@@ -85,6 +85,26 @@ The primary security difference between EASIE SSO and SAML SSO is that EASIE dep
 
 For more information, see the [EASIE docs](https://easie.dev#security).
 
+## Find a user's identity provider ID
+
+Each IdP assigns its own ID to a user. Clerk stores that ID on the account that links the user to the IdP, so where you read it depends on how the user connects to your app. The field names below are the ones the [Backend API](/docs/reference/backend-api){{ target: '_blank' }} returns on a user.
+
+| Connection type | Where to read the IdP's user ID |
+| - | - |
+| Social connection (OAuth) | `provider_user_id` on the matching entry in the user's `external_accounts`. In the SDKs, read [`ExternalAccount.providerUserId`](/docs/reference/types/external-account). |
+| Enterprise SSO (SAML or OIDC) | `provider_user_id` on the matching entry in the user's `enterprise_accounts`. In the SDKs, read [`EnterpriseAccount.providerUserId`](/docs/reference/types/enterprise-account). |
+| Directory Sync | A user provisioned by [Directory Sync](/docs/guides/configure/auth-strategies/enterprise-connections/directory-sync) has no enterprise account until they first sign in with SSO. **TODO (resolve before merging):** document where to read the IdP's identifier for these users. |
+
+For enterprise SSO, the value depends on the protocol:
+
+- **SAML**: Clerk reads the attribute set in the **User ID** field, under **Attribute mapping** on the connection's **SSO** tab. By default, that's `id` for Okta Workforce, Google Workspace, and custom SAML providers, and `http://schemas.microsoft.com/identity/claims/objectidentifier` for Microsoft Entra ID. Clerk doesn't fall back to the SAML `NameID`. If the IdP doesn't send the attribute, `provider_user_id` is `null`.
+- **OIDC**: Clerk reads the `sub` claim by default.
+
+Clerk records the value when it creates the enterprise account, at the user's first SSO sign-in, and doesn't update it on later sign-ins. An enterprise account created before the IdP started sending the attribute keeps a `null` value.
+
+> [!NOTE]
+> `provider_user_id` is different from the user's `external_id` (`User.externalId` in the SDKs). `external_id` is an ID that you set to link a Clerk user to a record in your own system.
+
 ## Frequently asked questions (FAQ)
 
 ### Can I use multiple identifiers or authentication methods with enterprise connections?

@@ -9,6 +9,8 @@ const urlRegex = /(https?:\/\/[^\s]+)/g
 const uppercaseLetterRegex = /([A-Z])/g
 // Matches a single trailing newline at the end of the string.
 const trailingNewlineRegex = /\n$/
+// Protect code spans with matching backtick runs before converting Go doc references.
+const protectedSpanRegex = /(?<!`)(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)|(?<![\w!\]])\[(\*?[A-Za-z_][\w.]*)\](?![\w\[(])/g
 
 // Section headings come from Go filenames (`jwt_templates.go` -> "JWT templates") and are sentence case, per the
 // styleguide. Filenames come from clerk_go, so casing the default can't produce lives here.
@@ -88,10 +90,32 @@ ${opts.description}
   const parseDescription = (name: string, description: string | undefined) => {
     if (!description) return ''
 
-    const parsedDescription = description
-      .replaceAll(name, `\`${name}\``) // Format the error name in the description
-      .replaceAll('_', '\\_') // Escape underscores
-      .replaceAll(urlRegex, (url) => `[${url}](${url})`) // Replace URLs with MDX links
+    const formatText = (text: string) =>
+      text
+        .replaceAll(name, `\`${name}\``)
+        .replaceAll('_', '\\_')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;')
+        .replaceAll('{', '\\{')
+        .replaceAll('}', '\\}')
+    const parts: string[] = []
+    let lastIndex = 0
+
+    for (const match of description.matchAll(protectedSpanRegex)) {
+      parts.push(formatText(description.slice(lastIndex, match.index)))
+      const reference = match[2]
+      if (reference) {
+        const adjacentToCodeSpan =
+          description[match.index - 1] === '`' || description[match.index + match[0].length] === '`'
+        parts.push(adjacentToCodeSpan ? `<code>${reference}</code>` : `\`${reference}\``)
+      } else {
+        parts.push(match[0])
+      }
+      lastIndex = match.index + match[0].length
+    }
+    parts.push(formatText(description.slice(lastIndex)))
+
+    const parsedDescription = parts.join('').replaceAll(urlRegex, (url) => `[${url}](${url})`)
 
     return `\n${parsedDescription}\n`
   }

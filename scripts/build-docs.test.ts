@@ -9028,7 +9028,8 @@ describe('API Errors Generation', () => {
         content: JSON.stringify([
           {
             name: 'BackendOnly',
-            description: 'BackendOnly is returned by the Backend API.',
+            description:
+              'BackendOnly is returned by the Backend API. See [Error.WithRetryAfter], [BackendOnly], [BackendOnlyOther], [BackendOnly.Other], [Other_error], and [_Other]. The <operation> placeholder is literal. Keep map[string]string and [BackendOnly]`()` intact. Treat {id} and {"error": 1} as literals.',
             status: 400,
             shortMessage: 'Backend error',
             longMessage: 'A Backend API error occurred.',
@@ -9039,7 +9040,8 @@ describe('API Errors Generation', () => {
           },
           {
             name: 'FrontendOnly',
-            description: 'FrontendOnly is returned by the Frontend API.',
+            description:
+              'FrontendOnly is returned by the Frontend API with `_is_native={1|true}`, `[Bar]`, and ``[Bar] ` x``.',
             status: 401,
             shortMessage: 'Frontend error',
             longMessage: 'A Frontend API error occurred.',
@@ -9089,7 +9091,13 @@ describe('API Errors Generation', () => {
 
     expect(bapi).toContain('title: Backend API errors')
     expect(fapi).toContain('title: Frontend API errors')
+    expect(fapi).toContain(
+      '`FrontendOnly` is returned by the Frontend API with `_is_native={1|true}`, `[Bar]`, and ``[Bar] ` x``.',
+    )
     expect(plapi).toContain('title: Platform API errors')
+    expect(bapi).toContain(
+      '`BackendOnly` is returned by the Backend API. See `Error.WithRetryAfter`, `BackendOnly`, `BackendOnlyOther`, `BackendOnly.Other`, `Other_error`, and `_Other`. The \\<operation> placeholder is literal. Keep map\\[string]string and <code>BackendOnly</code>`()` intact. Treat \\{id} and \\{"error": 1} as literals.',
+    )
 
     // Headings
     expect(bapi).toContain('## Backend')

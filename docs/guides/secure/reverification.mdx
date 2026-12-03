@@ -202,7 +202,7 @@ After setting up reverification on the server-side, you must handle reverificati
 
 ## Correlate a reverification with a specific action
 
-Some use cases require proving that a single reverification corresponds to exactly one sensitive action — for example, [Strong Customer Authentication (SCA)](https://en.wikipedia.org/wiki/Strong_customer_authentication) for payments, where each payment must be backed by its own verification and a verification can't be replayed across payments. This pattern is useful in scenarios that require dynamic linking.
+Some use cases need a separate reverification for each sensitive action, one that no other action can reuse.
 
 Clerk tracks every reverification with a unique ID. You can include this ID in your [session token](!session-token) by adding the `{{session.reverification_id}}` shortcode as a custom claim. Combined with the default [`fva` (factor verification age)](/docs/guides/sessions/session-tokens#default-claims) claim, the token gives you two guarantees:
 
@@ -213,5 +213,8 @@ Each time a reverification starts, Clerk mints a new `reverification_id`. Becaus
 
 1. Add `{{session.reverification_id}}` as a custom claim to your session token. See [Customize your session token](/docs/guides/sessions/customize-session-tokens).
 1. When the user initiates a sensitive action, [trigger a reverification](#how-to-require-reverification) so a new reverification ID is minted.
-1. On your backend, verify the signed session token, confirm that `fva` is within your required window, and record the `reverification_id` alongside the action's specific details, such as the payment amount and payee.
-1. Reject any action whose `reverification_id` has already been used, or whose recorded details don't match the action being performed, ensuring each reverification authorizes exactly one action.
+1. On your backend, verify the signed session token, confirm that `fva` is within your required window, and record the `reverification_id` alongside the action's details, such as the action type and the resource it targets.
+1. Reject any action that reuses a `reverification_id`, or whose recorded details don't match the action being performed.
+
+> [!WARNING]
+> A `reverification_id` marks a reverification that started, not one that completed. If a user opens the reverification prompt and cancels it, Clerk still mints a new ID, while `fva` still reflects the user's last successful verification. A token with that unused ID passes the checks above. This flow rejects a reused ID, but it doesn't prove that a reverification completed, so it isn't enough on its own to require one verification per action.

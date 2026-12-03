@@ -16,7 +16,7 @@
   {
     "name": "AccessPolicyDomainTaken",
     "shortMessage": "domain is on another access policy",
-    "longMessage": "<domain> is already on another access policy.",
+    "longMessage": "Domain <domain> is already on another access policy.",
     "code": "access_policy_domain_taken",
     "meta": {
       "param_name": "<param>"
@@ -53,6 +53,20 @@
       "fapi": true,
       "bapi": true,
       "plapi": false
+    },
+    "file": "access_policies.go"
+  },
+  {
+    "name": "AccessPolicyManagedByAPI",
+    "description": "AccessPolicyManagedByAPI is returned for a legacy write (an organization\ndomain, an enterprise connection, a directory) that would change an access\npolicy the access policy API has written. Such a policy changes only through\nthat API.",
+    "shortMessage": "access policy is managed through the access policy API",
+    "longMessage": "Access policy <policyID> is managed through the access policy API. Change it through that API instead.",
+    "code": "access_policy_managed_by_api",
+    "status": "422",
+    "usage": {
+      "fapi": true,
+      "bapi": true,
+      "plapi": true
     },
     "file": "access_policies.go"
   },
@@ -142,7 +156,7 @@
     "name": "AccessPolicyDomainVerifiedElsewhere",
     "description": "AccessPolicyDomainVerifiedElsewhere is returned when verifying a policy over a\ndomain whose affiliation another policy holds. A domain is verified for one\norganization at a time, as legacy's verified domains are.",
     "shortMessage": "domain is verified elsewhere",
-    "longMessage": "<domain> is already verified on another access policy.",
+    "longMessage": "Domain <domain> is already verified on another access policy.",
     "code": "access_policy_domain_verified_elsewhere",
     "meta": {
       "param_name": "<param>"
@@ -385,7 +399,7 @@
     "usage": {
       "fapi": true,
       "bapi": true,
-      "plapi": false
+      "plapi": true
     },
     "file": "agent_tasks.go"
   },
@@ -414,7 +428,7 @@
     "usage": {
       "fapi": false,
       "bapi": true,
-      "plapi": false
+      "plapi": true
     },
     "file": "agent_tasks.go"
   },
@@ -531,6 +545,48 @@
     "longMessage": "Signing key rotation is not allowed for system instance <instanceID>",
     "code": "authorization_invalid",
     "status": "403",
+    "usage": {
+      "fapi": false,
+      "bapi": false,
+      "plapi": false
+    },
+    "file": "applications.go"
+  },
+  {
+    "name": "SystemInstanceSigningKeyChangeNotAllowed",
+    "description": "SystemInstanceSigningKeyChangeNotAllowed signifies an attempt to move a\nsystem instance to or from its ES256 signing key. The edge authenticates\nClerk's own dashboard with RS256 pinned.",
+    "shortMessage": "Unauthorized request",
+    "longMessage": "Signing key upgrade and downgrade are not allowed for system instance <instanceID>",
+    "code": "authorization_invalid",
+    "status": "403",
+    "usage": {
+      "fapi": false,
+      "bapi": false,
+      "plapi": false
+    },
+    "file": "applications.go"
+  },
+  {
+    "name": "InstanceES256SigningKeyMissing",
+    "description": "InstanceES256SigningKeyMissing signifies that an instance has no ES256\nsigning key to upgrade to or downgrade from, because the backfill has not\ngiven it one yet.",
+    "shortMessage": "ES256 signing key missing",
+    "longMessage": "Instance <instanceID> has no ES256 signing key yet. Try again after the signing key backfill has reached it.",
+    "code": "instance_signing_key_missing",
+    "status": "409",
+    "usage": {
+      "fapi": false,
+      "bapi": false,
+      "plapi": false
+    },
+    "file": "applications.go"
+  },
+  {
+    "name": "InstanceSigningKeysConflict",
+    "description": "InstanceSigningKeysConflict signifies that an instance's signing keys are\nnot in a state an upgrade or downgrade starts from: exactly one ES256 key,\nand for an upgrade no other active key.",
+    "shortMessage": "Signing keys in an unexpected state",
+    "longMessage": "Cannot change the signing key of instance <instanceID>: <reason>",
+    "code": "conflict",
+    "status": "409",
     "usage": {
       "fapi": false,
       "bapi": false,
@@ -920,6 +976,76 @@
       "fapi": true,
       "bapi": true,
       "plapi": true
+    },
+    "file": "auth.go"
+  },
+  {
+    "name": "IDTokenAudienceMismatch",
+    "description": "IDTokenAudienceMismatch signifies that a provider's ID token has no audience,\nor one that matches neither the provider's client ID nor a Bundle ID\nconfigured on this instance. It keeps the [AuthorizationInvalidCode]\nof [InvalidAuthorization] and names the failed check in the long message.",
+    "shortMessage": "Unauthorized request",
+    "longMessage": "The ID token's audience doesn't match the provider's client ID or a Bundle ID configured on this instance.",
+    "code": "authorization_invalid",
+    "status": "403",
+    "usage": {
+      "fapi": true,
+      "bapi": false,
+      "plapi": false
+    },
+    "file": "auth.go"
+  },
+  {
+    "name": "IDTokenExpired",
+    "description": "IDTokenExpired signifies that a provider's ID token has expired. It keeps\nthe [AuthorizationInvalidCode] of [InvalidAuthorization].",
+    "shortMessage": "Unauthorized request",
+    "longMessage": "The ID token has expired. Request a new token from the provider.",
+    "code": "authorization_invalid",
+    "status": "403",
+    "usage": {
+      "fapi": true,
+      "bapi": false,
+      "plapi": false
+    },
+    "file": "auth.go"
+  },
+  {
+    "name": "IDTokenNonceMissing",
+    "description": "IDTokenNonceMissing signifies that a provider's ID token has no nonce although\nthe provider supports one. It keeps the [AuthorizationInvalidCode] of\n[InvalidAuthorization].",
+    "shortMessage": "Unauthorized request",
+    "longMessage": "The ID token has no nonce. Set a nonce on the request to the provider, then send the token it returns.",
+    "code": "authorization_invalid",
+    "status": "403",
+    "usage": {
+      "fapi": true,
+      "bapi": false,
+      "plapi": false
+    },
+    "file": "auth.go"
+  },
+  {
+    "name": "IDTokenAlreadyUsed",
+    "description": "IDTokenAlreadyUsed signifies that a provider's ID token carries a nonce that\nan earlier verification already used. It keeps the\n[AuthorizationInvalidCode] of [InvalidAuthorization].",
+    "shortMessage": "Unauthorized request",
+    "longMessage": "The nonce in this ID token was already used. Use a new, random nonce for each request to the provider.",
+    "code": "authorization_invalid",
+    "status": "403",
+    "usage": {
+      "fapi": true,
+      "bapi": false,
+      "plapi": false
+    },
+    "file": "auth.go"
+  },
+  {
+    "name": "IDTokenNotVerified",
+    "description": "IDTokenNotVerified signifies that a provider's ID token failed a check\nwithout a more specific error, such as its format or signature. It keeps the\n[AuthorizationInvalidCode] of [InvalidAuthorization].",
+    "shortMessage": "Unauthorized request",
+    "longMessage": "The ID token could not be verified. Send the token exactly as the provider returned it.",
+    "code": "authorization_invalid",
+    "status": "403",
+    "usage": {
+      "fapi": true,
+      "bapi": false,
+      "plapi": false
     },
     "file": "auth.go"
   },
@@ -1606,34 +1732,48 @@
   },
   {
     "name": "CIMDClientIDInvalid",
-    "description": "CIMDClientIDInvalid signals that a client_id is not a valid Client ID\nMetadata Document URL (it must be an HTTPS URL with a path, no credentials\nor fragment, at most 512 bytes).",
+    "description": "CIMDClientIDInvalid signals that a client_id is not a valid Client ID\nMetadata Document URL (it must be an HTTPS URL with a path, no credentials\nor fragment, at most 512 bytes). paramName is the request parameter that\ncarried the URL.",
     "shortMessage": "invalid CIMD client_id",
-    "longMessage": "The client_id must be a valid HTTPS Client ID Metadata Document URL.",
+    "longMessage": "The <paramName> must be a valid HTTPS Client ID Metadata Document URL.",
     "code": "cimd_client_id_invalid",
     "meta": {
-      "param_name": "client_id"
+      "param_name": "<paramName>"
     },
     "status": "422",
     "usage": {
       "fapi": false,
-      "bapi": false,
+      "bapi": true,
       "plapi": false
     },
     "file": "cimd_client.go"
   },
   {
     "name": "CIMDClientAlreadyExists",
-    "description": "CIMDClientAlreadyExists signals that the CIMD client is already registered\nfor this instance.",
+    "description": "CIMDClientAlreadyExists signals that the CIMD client is already registered\nfor this instance. paramName is the request parameter that carried the\nclient's metadata document URL.",
     "shortMessage": "CIMD client already exists",
-    "longMessage": "A CIMD client with this client_id is already registered for this instance.",
+    "longMessage": "A client with this Client ID Metadata Document URL is already registered for this instance.",
     "code": "cimd_client_already_exists",
     "meta": {
-      "param_name": "client_id"
+      "param_name": "<paramName>"
     },
     "status": "422",
     "usage": {
       "fapi": false,
-      "bapi": false,
+      "bapi": true,
+      "plapi": false
+    },
+    "file": "cimd_client.go"
+  },
+  {
+    "name": "CIMDClientOperationNotSupported",
+    "description": "CIMDClientOperationNotSupported signals that an OAuth application operation\ndoes not apply to a client identified by a Client ID Metadata Document, such\nas rotating the secret of a public client that never has one. operation\ncompletes the sentence \"<operation> isn't supported ...\", for example\n\"Rotating the client secret\".",
+    "shortMessage": "operation not supported for CIMD clients",
+    "longMessage": "<operation> isn't supported for OAuth applications identified by a Client ID Metadata Document.",
+    "code": "cimd_client_operation_not_supported",
+    "status": "422",
+    "usage": {
+      "fapi": false,
+      "bapi": true,
       "plapi": false
     },
     "file": "cimd_client.go"
@@ -4031,6 +4171,62 @@
     "file": "email.go"
   },
   {
+    "name": "EmailSuppressionsRequireProductionInstance",
+    "description": "EmailSuppressionsRequireProductionInstance is returned when an instance\nthat is not a production instance asks for its email suppression lists. A\ndevelopment or staging instance sends through an account it shares with\nothers, so it has no lists of its own to read or change.",
+    "shortMessage": "email suppressions require a production instance",
+    "longMessage": "Email suppression lists are kept per production instance. Any other instance sends through an account it shares with others and has no lists of its own.",
+    "code": "email_suppressions_require_production_instance",
+    "status": "403",
+    "usage": {
+      "fapi": false,
+      "bapi": true,
+      "plapi": false
+    },
+    "file": "email.go"
+  },
+  {
+    "name": "EmailSuppressionsRateLimited",
+    "description": "EmailSuppressionsRateLimited is returned when an instance has made too\nmany email suppression requests, or the email provider that keeps the lists\nhas refused a read for the same reason. Nothing was changed: Clerk's own\nlimit is checked before any provider call. A removal the provider refused\nis [EmailSuppressionRemovalRateLimited]. The caller attaches the wait with\n[Error.WithRetryAfter].",
+    "shortMessage": "email suppressions rate limited",
+    "longMessage": "Too many email suppression requests. Nothing was changed. Retry after the time given in the Retry-After header.",
+    "code": "email_suppressions_rate_limited",
+    "status": "429",
+    "usage": {
+      "fapi": false,
+      "bapi": true,
+      "plapi": false
+    },
+    "file": "email.go"
+  },
+  {
+    "name": "EmailSuppressionRemovalRateLimited",
+    "description": "EmailSuppressionRemovalRateLimited is [EmailSuppressionsRateLimited] for a\nremoval the email provider refused after the first call to it. The lists\nare cleared one at a time, so the address can already be off some of them,\nand the message does not say that nothing was changed.",
+    "shortMessage": "email suppressions rate limited",
+    "longMessage": "The email provider refused the request because too many were made. The address may already be off some of its suppression lists. Retry after the time given in the Retry-After header to clear the rest.",
+    "code": "email_suppressions_rate_limited",
+    "status": "429",
+    "usage": {
+      "fapi": false,
+      "bapi": true,
+      "plapi": false
+    },
+    "file": "email.go"
+  },
+  {
+    "name": "EmailSuppressionRemovalFailed",
+    "description": "EmailSuppressionRemovalFailed is returned for a removal the email provider\nfailed for any other reason than too many requests. Like\n[EmailSuppressionRemovalRateLimited] it does not say that nothing was\nchanged, and it says what to do: the same request again clears what is left\nand succeeds. It is a 500 that wraps err, so it is reported like any other\nunexpected error.",
+    "shortMessage": "email suppression removal failed",
+    "longMessage": "The email provider failed the request. The address may already be off some of its suppression lists. Sending the same request again is safe: it clears the rest.",
+    "code": "email_suppression_removal_failed",
+    "status": "500",
+    "usage": {
+      "fapi": false,
+      "bapi": true,
+      "plapi": false
+    },
+    "file": "email.go"
+  },
+  {
     "name": "EmailTemplateCustomizationRateLimited",
     "shortMessage": "Email template customization rate limit exceeded",
     "longMessage": "The email template customization rate limit was exceeded. Please try again later or contact support if you continue to experience issues.",
@@ -4150,9 +4346,9 @@
   },
   {
     "name": "EmailTemplateImageTooLarge",
-    "description": "EmailTemplateImageTooLarge reports an image beyond the size the check can\ninspect. maxMegabytes bounds every image, and maxUnscaledMegabytes bounds the\nimages Clerk cannot downscale.",
+    "description": "EmailTemplateImageTooLarge reports an image beyond the size the check can\ninspect. maxMegabytes bounds every image, and maxUnscaledMegabytes and\nmaxMegapixels bound the images Clerk cannot downscale.",
     "shortMessage": "Email template image too large",
-    "longMessage": "The image \"<imageSource>\" is too large for Clerk to check this template. Use an image under <maxMegabytes> MB, or under <maxUnscaledMegabytes> MB for WebP and very high-resolution images.",
+    "longMessage": "The image \"<imageSource>\" is too large for Clerk to check this template. Use an image under <maxMegabytes> MB. WebP and very high-resolution images must be under <maxUnscaledMegabytes> MB and <maxMegapixels> megapixels.",
     "code": "email_template_image_not_inspectable",
     "meta": {
       "param_name": "body"
@@ -4859,6 +5055,23 @@
       "fapi": true,
       "bapi": true,
       "plapi": true
+    },
+    "file": "forms.go"
+  },
+  {
+    "name": "FormDomainNameIsPublicSuffix",
+    "description": "FormDomainNameIsPublicSuffix rejects a public suffix such as co.uk and\nnames it.",
+    "shortMessage": "<parameter> is invalid.",
+    "longMessage": "<name> is a public suffix. Enter a domain under it, such as acme.<name>.",
+    "code": "form_param_format_invalid",
+    "meta": {
+      "param_name": "<param>"
+    },
+    "status": "422",
+    "usage": {
+      "fapi": true,
+      "bapi": true,
+      "plapi": false
     },
     "file": "forms.go"
   },
@@ -6635,6 +6848,20 @@
     "file": "images.go"
   },
   {
+    "name": "ImageNotSquare",
+    "description": "ImageNotSquare signifies an error when an image that must be square has a\ndifferent width and height.",
+    "shortMessage": "Image is not square",
+    "longMessage": "The image must have the same width and height, but it is <width>x<height> pixels.",
+    "code": "image_not_square",
+    "status": "422",
+    "usage": {
+      "fapi": true,
+      "bapi": true,
+      "plapi": true
+    },
+    "file": "images.go"
+  },
+  {
     "name": "DashboardMutationsDuringImpersonationForbidden",
     "shortMessage": "not allowed",
     "longMessage": "Dashboard mutations are not allowed during impersonation",
@@ -6785,6 +7012,19 @@
     "file": "instance_keys.go"
   },
   {
+    "name": "SecretKeyPermissionDenied",
+    "shortMessage": "permission denied",
+    "longMessage": "This secret key does not have permission to make this request.",
+    "code": "secret_key_permission_denied",
+    "status": "403",
+    "usage": {
+      "fapi": false,
+      "bapi": true,
+      "plapi": false
+    },
+    "file": "instance_keys.go"
+  },
+  {
     "name": "SecretKeyIPNotAllowed",
     "description": "SecretKeyIPNotAllowed is returned when a secret key is used from an IP outside\nits allowlist, or from an IP Clerk couldn't verify. It names the IP, never the list.",
     "shortMessage": "IP address not allowed",
@@ -6894,7 +7134,7 @@
     "usage": {
       "fapi": true,
       "bapi": false,
-      "plapi": false
+      "plapi": true
     },
     "file": "instances.go"
   },
@@ -7668,8 +7908,9 @@
   },
   {
     "name": "OAuthTokenExchangeError",
+    "description": "OAuthTokenExchangeError signifies that exchanging the authorization code for\nan access token failed. Its long message is err's text, cut to\n[oauthProviderErrorMaxRunes].",
     "shortMessage": "Token exchange error",
-    "longMessage": "<err>",
+    "longMessage": "<providerError>",
     "code": "oauth_token_exchange_error",
     "status": "400",
     "usage": {
@@ -7681,13 +7922,56 @@
   },
   {
     "name": "OAuthFetchUserError",
+    "description": "OAuthFetchUserError signifies that fetching the user from the OAuth provider\nfailed. Its long message is err's text, cut to [oauthProviderErrorMaxRunes].",
     "shortMessage": "Fetch user error",
-    "longMessage": "<err>",
+    "longMessage": "<providerError>",
     "code": "oauth_fetch_user_error",
     "status": "400",
     "usage": {
       "fapi": true,
       "bapi": false,
+      "plapi": false
+    },
+    "file": "oauth.go"
+  },
+  {
+    "name": "OAuthLogoutTokenInvalid",
+    "description": "OAuthLogoutTokenInvalid is the answer to a back-channel logout token that\nfailed verification. The provider must not retry it.",
+    "shortMessage": "Invalid logout token",
+    "longMessage": "The logout token could not be verified.",
+    "code": "oauth_logout_token_invalid",
+    "status": "400",
+    "usage": {
+      "fapi": true,
+      "bapi": false,
+      "plapi": false
+    },
+    "file": "oauth.go"
+  },
+  {
+    "name": "OAuthLogoutUnavailable",
+    "description": "OAuthLogoutUnavailable is the answer to a back-channel logout that a\ntemporary failure stopped, such as the provider's keys being unreachable.\nThe provider may retry it.",
+    "shortMessage": "Logout unavailable",
+    "longMessage": "The logout could not be completed right now. Try again later.",
+    "code": "oauth_logout_unavailable",
+    "status": "503",
+    "usage": {
+      "fapi": true,
+      "bapi": false,
+      "plapi": false
+    },
+    "file": "oauth.go"
+  },
+  {
+    "name": "OAuthProviderSessionEnded",
+    "description": "OAuthProviderSessionEnded is the answer to a sign-in or sign-up whose\nidentity provider logged out the provider session that verified it before\nit finished. The user has to sign in again.",
+    "shortMessage": "Signed out of the identity provider",
+    "longMessage": "You signed out of the identity provider before signing in finished. Sign in again.",
+    "code": "oauth_provider_session_ended",
+    "status": "422",
+    "usage": {
+      "fapi": true,
+      "bapi": true,
       "plapi": false
     },
     "file": "oauth.go"
@@ -8088,7 +8372,7 @@
     "usage": {
       "fapi": true,
       "bapi": true,
-      "plapi": false
+      "plapi": true
     },
     "file": "organizations.go"
   },
@@ -8286,7 +8570,7 @@
     "description": "OrganizationInvitationVolumeLimitExceeded means the sender's invitation email\nbudget is spent, whoever the recipients are. No invitation was created.",
     "shortMessage": "Too many invitations sent",
     "longMessage": "Too many organization invitations were sent recently. Please try again later.",
-    "code": "organization_invitation_rate_limit_exceeded",
+    "code": "organization_invitation_volume_limit_exceeded",
     "status": "429",
     "usage": {
       "fapi": true,
@@ -8479,6 +8763,40 @@
     "name": "OrganizationDomainBlocked",
     "shortMessage": "blocked email domain",
     "longMessage": "This is a blocked email provider domain. Please use a different one.",
+    "code": "organization_domain_blocked",
+    "meta": {
+      "param_name": "<param>"
+    },
+    "status": "422",
+    "usage": {
+      "fapi": true,
+      "bapi": true,
+      "plapi": false
+    },
+    "file": "organizations.go"
+  },
+  {
+    "name": "OrganizationDomainCommonWithName",
+    "description": "OrganizationDomainCommonWithName is [OrganizationDomainCommon] naming the\nrefused domain, for requests that list several.",
+    "shortMessage": "common email domain",
+    "longMessage": "<name> is a common email provider domain. Use a domain your organization owns.",
+    "code": "organization_domain_common",
+    "meta": {
+      "param_name": "<param>"
+    },
+    "status": "422",
+    "usage": {
+      "fapi": true,
+      "bapi": true,
+      "plapi": false
+    },
+    "file": "organizations.go"
+  },
+  {
+    "name": "OrganizationDomainBlockedWithName",
+    "description": "OrganizationDomainBlockedWithName is [OrganizationDomainBlocked] naming the\nrefused domain, for requests that list several.",
+    "shortMessage": "blocked email domain",
+    "longMessage": "<name> is a disposable email provider domain. Use a domain your organization owns.",
     "code": "organization_domain_blocked",
     "meta": {
       "param_name": "<param>"
@@ -9271,6 +9589,25 @@
     "file": "platform.go"
   },
   {
+    "name": "PlatformOAuthAccessTokenRoleMissingScopes",
+    "description": "PlatformOAuthAccessTokenRoleMissingScopes signifies that the user's role in the active workspace\ndoes not include the required scope(s), so authorizing again cannot grant them.\nReturns a 403 Forbidden error.",
+    "shortMessage": "Workspace role does not allow this request",
+    "longMessage": "Your role in this workspace does not allow this request. Required scope(s): <missing>. If your workspace roles can be changed, ask a workspace owner for a role that includes them; otherwise use a Platform API key with the scopes you need.",
+    "code": "platform_oauth_access_token_role_missing_scopes",
+    "meta": {
+      "scopes": [
+        "<missing>"
+      ]
+    },
+    "status": "403",
+    "usage": {
+      "fapi": false,
+      "bapi": true,
+      "plapi": true
+    },
+    "file": "platform.go"
+  },
+  {
     "name": "PlatformOpaqueAccessTokenNotExchanged",
     "description": "PlatformOpaqueAccessTokenNotExchanged signifies that an opaque OAuth access token was not obtained through an RFC 8693 token exchange (HTTP 401).",
     "shortMessage": "Opaque OAuth access token not accepted",
@@ -9376,6 +9713,99 @@
       "plapi": true
     },
     "file": "platform.go"
+  },
+  {
+    "name": "PlatformConfigRequired",
+    "description": "PlatformConfigRequired indicates that the workspace needs saved Platform settings.",
+    "shortMessage": "Platform configuration required",
+    "longMessage": "This workspace has no saved platform configuration. Save Platform settings for this workspace in Dashboard before starting domain setup or verification.",
+    "code": "platform_config_required",
+    "status": "412",
+    "usage": {
+      "fapi": false,
+      "bapi": false,
+      "plapi": false
+    },
+    "file": "platform_config.go"
+  },
+  {
+    "name": "PlatformWorkspaceRequired",
+    "description": "PlatformWorkspaceRequired refuses platform settings for a workspace that Clerk\nhas not marked as a platform partner. Shared OAuth credentials and managed\ndomains are only for partners.",
+    "shortMessage": "Platform partners only",
+    "longMessage": "Platform settings are available only to Clerk platform partners. Contact Clerk to become a platform partner.",
+    "code": "feature_not_enabled",
+    "status": "403",
+    "usage": {
+      "fapi": false,
+      "bapi": false,
+      "plapi": false
+    },
+    "file": "platform_config.go"
+  },
+  {
+    "name": "PlatformGatewayChangeConfirmationRequired",
+    "description": "PlatformGatewayChangeConfirmationRequired requires explicit replacement confirmation.",
+    "shortMessage": "Confirmation required",
+    "longMessage": "Confirm the OAuth gateway domain change before saving.",
+    "code": "form_param_value_invalid",
+    "meta": {
+      "param_name": "confirm_oauth_gateway_domain_change"
+    },
+    "status": "422",
+    "usage": {
+      "fapi": false,
+      "bapi": false,
+      "plapi": false
+    },
+    "file": "platform_config.go"
+  },
+  {
+    "name": "PlatformGatewayChangePending",
+    "description": "PlatformGatewayChangePending retains provider ownership while work is incomplete.",
+    "shortMessage": "Gateway setup in progress",
+    "longMessage": "Complete the current gateway setup or resource cleanup before changing the domain again.",
+    "code": "form_param_value_invalid",
+    "meta": {
+      "param_name": "metadata.oauth_gateway_domain"
+    },
+    "status": "422",
+    "usage": {
+      "fapi": false,
+      "bapi": false,
+      "plapi": false
+    },
+    "file": "platform_config.go"
+  },
+  {
+    "name": "PlatformGatewayLive",
+    "description": "PlatformGatewayLive protects a gateway host that already serves shared OAuth\ncallbacks but predates managed setup. Changing it would move every production\nsign-in to a host that is not provisioned or approved.",
+    "shortMessage": "Gateway is live",
+    "longMessage": "This OAuth gateway domain serves sign-ins for your production instances. Contact Clerk support to move it to managed setup before changing it.",
+    "code": "form_param_value_invalid",
+    "meta": {
+      "param_name": "metadata.oauth_gateway_domain"
+    },
+    "status": "422",
+    "usage": {
+      "fapi": false,
+      "bapi": false,
+      "plapi": false
+    },
+    "file": "platform_config.go"
+  },
+  {
+    "name": "PlatformGatewaySetupRequired",
+    "description": "PlatformGatewaySetupRequired reports that managed gateway setup is not ready for verification.",
+    "shortMessage": "OAuth gateway setup required",
+    "longMessage": "OAuth gateway verification requires an accepted domain and a matching Cloudflare hostname. Complete gateway setup before verification.",
+    "code": "platform_gateway_setup_required",
+    "status": "412",
+    "usage": {
+      "fapi": false,
+      "bapi": false,
+      "plapi": false
+    },
+    "file": "platform_config.go"
   },
   {
     "name": "InvalidPricingIntervalValue",
@@ -11326,6 +11756,19 @@
     "file": "subscription_plans.go"
   },
   {
+    "name": "BAAAcceptanceRequired",
+    "shortMessage": "Business Associate Agreement acceptance required",
+    "longMessage": "Accept the Business Associate Agreement before you add it to your subscription",
+    "code": "baa_acceptance_required",
+    "status": "400",
+    "usage": {
+      "fapi": false,
+      "bapi": false,
+      "plapi": false
+    },
+    "file": "subscription_plans.go"
+  },
+  {
     "name": "ProductAlreadySubscribed",
     "shortMessage": "Product already subscribed",
     "longMessage": "Product <productTitle> is already enabled for the current subscription.",
@@ -11727,7 +12170,7 @@
     "usage": {
       "fapi": true,
       "bapi": true,
-      "plapi": false
+      "plapi": true
     },
     "file": "urls.go"
   },
@@ -11839,7 +12282,7 @@
     "status": "403",
     "usage": {
       "fapi": true,
-      "bapi": false,
+      "bapi": true,
       "plapi": true
     },
     "file": "user_settings.go"
@@ -12215,7 +12658,7 @@
     "usage": {
       "fapi": false,
       "bapi": true,
-      "plapi": false
+      "plapi": true
     },
     "file": "users.go"
   },

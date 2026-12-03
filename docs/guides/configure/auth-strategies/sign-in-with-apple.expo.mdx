@@ -111,3 +111,15 @@ This guide will teach you how to add native [Sign in with Apple](https://develop
   npx expo prebuild && npx expo run:ios --device
   ```
 </Steps>
+
+## Troubleshooting
+
+### Clerk rejects the Apple ID token with a 403 error
+
+The [`useSignInWithApple()`](/docs/reference/expo/native-hooks/use-sign-in-with-apple) hook generates a new random nonce for each attempt, passes it to Apple, and handles the [transfer flow](!transfer-flow). If you call `expo-apple-authentication` yourself and send the token to Clerk in a custom flow, your code must do the same:
+
+- Pass a new random `nonce`, such as one from `Crypto.randomUUID()`, to `AppleAuthentication.signInAsync()` for each attempt.
+- Send the `identityToken` that Apple returns to Clerk once, with the `oauth_token_apple` strategy.
+- If the attempt's status is `transferable`, finish with the transfer flow instead of sending the same token again. Clerk has already used the token's nonce, so sending it again fails. For a sign-up, check `signUp.verifications.externalAccount.status` and call `signIn.create({ transfer: true })`. For a sign-in, check `signIn.firstFactorVerification.status` and call `signUp.create({ transfer: true })`.
+
+<Include src="_partials/authentication/native-apple-id-token-errors" />

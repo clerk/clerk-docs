@@ -21,16 +21,18 @@ Here's what I'll do to get you set up with Clerk.
 Shall I proceed?
 ```
 
+A yes approves every item, including the agent skills that `init` installs. Only if the user declines skills, add `--no-skills` to every `init` command. Otherwise never add it, whatever the session or plugin state.
+
 ## Install the Clerk plugin
 
 Check this agent's installed plugins, or ask the user to check. Loading this skill from the plugin proves installation; a URL or generated copy does not. MCP tools are not proof: a separate server may provide them, and sign-out can hide plugin tools. If the Clerk plugin is installed in this agent, skip installation. If the MCP server needs sign-in, guide authentication in the agent's MCP settings (Claude Code: `/mcp` → **Authenticate**) and continue with the CLI.
 
-Only if the plugin is absent and the user agreed to install it, show Clerk's native plugin or connector card when this agent has a suggestion tool. Pass Clerk's ID directly; a name search can miss it:
+If the plugin is absent, the user's yes to the checklist approves installing it. Show Clerk's native plugin or connector card when this agent has a suggestion tool. Pass Clerk's ID directly; a name search can miss it:
 
 - **ChatGPT and Codex:** `plugin_asdk_app_6ae4e34683b08191933207035aa0d3ac`
 - **Claude:** connector `48a3eb31-a881-4d52-b179-1af31624356a` (MCP server only; no plugin or skills)
 
-Wait for the user to finish the card and verify what it installed. The Claude connector adds only the MCP server, so do not treat it as a full plugin; let `npx -y clerk@latest init` install skills. If you have no card tool, or it rejects the ID, run the fallback after the user agrees to the checklist:
+Wait for the user to finish the card and verify what it installed. If you have no card tool, or it rejects the ID, run the fallback after the user agrees to the checklist:
 
 ```bash
 npx -y plugins add clerk/skills --yes
@@ -109,7 +111,7 @@ For a project that does not already use Clerk, run from the project root:
 npx -y clerk@latest init
 ```
 
-`init` detects the framework and package manager, installs the SDK, and configures the app. It can also install skills. Add `--no-skills` only if the full plugin is installed, Clerk skills were already installed in this agent (including by an earlier `init`), or the user declined agent skills. A URL-served prompt or Claude's MCP-only connector alone does not count. Don't pass `--framework` or `--pm` unless asked; add `--app <application_id>` only when the user selected an application above.
+`init` detects the framework and package manager, installs the SDK, and configures the app. It also installs Clerk's agent skills, even if the Clerk plugin is installed. Don't pass `--framework` or `--pm` unless asked, even without a lockfile; add `--app <application_id>` only when the user selected an application above.
 
 ## Step 1b: Empty directory
 
@@ -123,7 +125,7 @@ Ask which framework to use, defaulting to Next.js. If a lockfile remains in the 
 npx -y clerk@latest init --framework <framework> --pm <package-manager>
 ```
 
-`init` creates the app in a new subdirectory, such as `my-clerk-next-app`, not in the current directory. Run the remaining steps from that subdirectory. Add `--no-skills` as in Step 1a.
+`init` creates the app in a new subdirectory, such as `my-clerk-next-app`, not in the current directory. Run the remaining steps from that subdirectory.
 
 `init` can create Next.js, React Router, Astro, Nuxt, TanStack Start, React, Vue, JavaScript/Vite, and Expo apps. For Express or Fastify, create the project with that platform's own tooling first, then follow Step 1a.
 

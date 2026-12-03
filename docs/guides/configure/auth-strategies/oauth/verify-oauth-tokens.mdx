@@ -24,3 +24,39 @@ curl https://api.clerk.com/oauth_applications/access_tokens/verify \
   -H 'Content-Type: application/json' \
   -d '{ "access_token": "your-oauth-token-here" }'
 ```
+
+## Organization claims
+
+When the user granted Organizations at consent, Clerk records them with the token as `org_id` and, if the user granted two or more, `granted_orgs`. See [Organizations and OAuth](/docs/guides/configure/auth-strategies/oauth/how-clerk-implements-oauth#organizations-and-oauth).
+
+### Clerk SDKs
+
+Clerk's route protection functions return both values for a verified OAuth token, whether it's a JWT or an opaque token:
+
+- `orgId`: The ID of the default Organization, or `null` when the token has no Organization.
+- `grantedOrgs`: An array of objects with the `id` and `name` of each Organization the user granted, with the default Organization first. It's `null` when the user granted fewer than two.
+
+These properties require `@clerk/backend` 3.35.0 or later. If your framework SDK installs an earlier version, update the SDK.
+
+These functions verify the token, but `auth({ acceptsToken: 'oauth_token' })` alone doesn't check which server the token was issued for. To accept only tokens that Clerk issued for your server:
+
+1. In the Clerk Dashboard, navigate to the [**OAuth applications**](https://dashboard.clerk.com/~/oauth-applications) page and select the **Settings** tab. Turn on **Include Audience** if it's off. Clerk then sets the token's `aud` claim to the `resource` that the client requested when it authorized.
+1. Have the client send your server's URL as the `resource` parameter when it authorizes. A token from a client that sends no `resource` has no `aud` claim.
+1. Call [`authenticateRequest()`](/docs/reference/backend/authenticate-request) with `acceptsToken: 'oauth_token'` and set the `audience` option to that URL. A token with no `aud` claim then fails verification, so clients with an earlier token must authorize again.
+
+To protect an MCP server, follow [Build an MCP server](/docs/guides/ai/mcp/build-mcp-server) instead, which covers these settings.
+
+### JWT access tokens
+
+If you verify a JWT access token yourself, read the claims from its payload after you verify it. Check the signature and the expiry, check that the `typ` header is `at+jwt` so that you don't accept a session token, and check the audience. When **Include Audience** is on and your clients send your server's URL as `resource`, require the `aud` claim and check that it names your server.
+
+### Opaque access tokens
+
+An opaque access token has no payload to read. Send it to the Backend API verification request shown on this page. The response includes `org_id` when the token has an Organization, and `granted_orgs` when the user granted two or more. The same request also returns them for a JWT access token.
+
+The verification request doesn't check the audience for you. The response has an `aud` array when Clerk issued the token for a `resource`. When **Include Audience** is on and your clients send your server's URL as `resource`, require `aud` and check that it names your server.
+
+### Authorization
+
+> [!WARNING]
+> `org_id` and `granted_orgs` record the Organizations the user chose at consent time. Clerk doesn't update them after consent. If your server authorizes by Organization, first check that the token grants the Organization: the Organization's ID must match the `id` of an entry in `granted_orgs`, or match `org_id` when the token has no `granted_orgs`. Then check the user's current membership and Role in that Organization before you act.

@@ -93,13 +93,13 @@ Building a [custom flow](!custom-flow) from low-level APIs is riskier than using
 A custom flow must do the same work as the prebuilt component:
 
 1. Read `client_id`, `redirect_uri`, `scope`, `state`, `nonce`, `code_challenge`, `code_challenge_method`, and any other OAuth authorization parameters from the incoming URL.
-1. Load consent metadata for the signed-in user with `useOAuthConsent()` or `Clerk.oauthApplication.getConsentInfo()`.
+1. Load consent metadata for the signed-in user with `useOAuthConsent()` or `Clerk.oauthApplication.getConsentInfo()`. The metadata includes `maxOrganizations`, the most Organizations one consent can grant. Treat a missing value as `1`. See [`OAuthConsentInfo`](/docs/reference/types/oauth-consent-info).
 1. Display the signed-in user, [resource service](!oauth-resource-service), OAuth application name, logo URL, application URL, client ID, and scopes without changing their meaning.
 1. Display the redirect destination safely. Show a short domain summary, and let the user inspect the full `redirect_uri`.
 1. Preserve and forward the original OAuth authorization parameters when submitting the decision.
 1. Submit a form with `method="POST"` to the URL returned by `Clerk.oauthApplication.buildConsentActionUrl({ clientId })`.
 1. Use a submit field named `consented`, with `value="true"` for allow and `value="false"` for deny.
-1. Include `organization_id` when the user grants access for a specific organization.
+1. Include `organization_id` when the user grants access for specific Organizations. See [Grant several Organizations](#grant-several-organizations).
 1. Preserve the user's ability to deny access. A denial returns an OAuth `access_denied` response to the OAuth client.
 
 <If sdk={["astro", "vue", "nuxt", "js-frontend"]}>
@@ -111,13 +111,29 @@ A custom flow must do the same work as the prebuilt component:
   The following examples show the minimum shape of a custom consent page. They intentionally keep the UI plain so you can focus on the OAuth-specific requirements. These examples have a few important limitations:
 
   - The examples display the full redirect hostname and an expandable full URL. In production, use a public-suffix-aware approach for root-domain summaries, handle IP addresses and `localhost` explicitly, and test long redirect URIs to make sure the real destination remains visible.
-  - These examples also do not implement Organization selection. Until Clerk exposes a public Organization selector for OAuth consent flows, if an OAuth application can request `user:org:read`, use [`<OAuthConsent />`](/docs/reference/components/authentication/oauth-consent) or add an Organization selector that submits the selected `organization_id` with the **Allow** action.
+  - These examples also don't implement Organization selection. They submit no `organization_id`, so for an OAuth application that requests `user:org:read`, Clerk grants the user's active Organization, or the one they were last active in, without asking. Until Clerk exposes a public Organization selector for OAuth consent flows, use [`<OAuthConsent />`](/docs/reference/components/authentication/oauth-consent) for those applications, or add an Organization selector that submits the selected `organization_id` with the **Allow** action. To let the user grant several Organizations, see [Grant several Organizations](#grant-several-organizations).
 
   > [!IMPORTANT]
   > Do not construct the [Frontend API URL](!frontend-api-url) by hand. Use [`buildConsentActionUrl()`](/docs/reference/types/oauth-application#buildconsentactionurl) so Clerk can include the current session and development browser parameters that are required for the request.
 
   <Include src="_partials/components/oauth-consent-custom-flow-examples" />
 </If>
+
+### Grant several Organizations
+
+When an OAuth client requests the `user:org:read` scope, one consent can grant several Organizations. The prebuilt [`<OAuthConsent />`](/docs/reference/components/authentication/oauth-consent) component handles this for you. In a custom flow, your page must do the following:
+
+- Require at least one Organization for **Allow** when the user belongs to any, and limit the selection to `maxOrganizations`. Don't require a selection for **Deny**. If **Allow** submits no `organization_id`, Clerk picks the user's active Organization, or else the one they were last active in, without asking them. With neither, the consent grants no Organization.
+- Submit a single `organization_id` field. Its value is the selected Organization IDs separated by a single space, with the default Organization first. `<OAuthConsent />` puts the user's active Organization first when the user selected it and keeps the others in list order. Clerk refuses a request that sends the `organization_id` field more than once.
+- Set `organization_id` from the user's choice only. Don't forward an `organization_id` from the page URL, because the OAuth client controls that URL, and forwarding it would let the client choose the Organizations.
+
+The following example shows the field for a user who selected two Organizations:
+
+```html
+<input type="hidden" name="organization_id" value="org_123 org_456" />
+```
+
+See [Organizations and OAuth](/docs/guides/configure/auth-strategies/oauth/how-clerk-implements-oauth#organizations-and-oauth) for how Clerk uses the selection, including the limits and the claims in the token.
 
 ## Configure the custom route
 
@@ -172,7 +188,7 @@ Before shipping a custom consent page, verify the following:
 - The page prevents code injection from OAuth application-provided values, including application names, logo URLs, application URLs, and redirect URLs.
 - The **Deny** action is visible and works.
 - The page never grants consent automatically.
-- The page forwards the original OAuth authorization parameters without allowing query parameters to override form-controlled fields such as `consented` or `organization_id`.
+- The page forwards the original OAuth authorization parameters without allowing query parameters to override form-controlled fields such as `consented` or `organization_id`. The user's selection must be the only source of `organization_id`.
 - The page uses `strict-origin-when-cross-origin` referrer policy.
 - The OAuth application requests only the scopes it needs.
 - Your team can audit OAuth applications and revoke suspicious grants if needed.

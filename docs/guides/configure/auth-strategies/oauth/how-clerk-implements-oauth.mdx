@@ -171,7 +171,37 @@ The consent screen is enabled by default for all OAuth apps. You can enable or d
 
 When your instance has [Organizations](/docs/guides/organizations/overview) enabled, the `user:org:read` scope becomes available for OAuth applications. This scope enables an integration between Organizations and the OAuth consent flow.
 
-When an OAuth client requests the `user:org:read` scope, the OAuth consent screen displays an **Organization selector** that allows the user to choose which Organization to associate with the token. After the user selects an Organization and grants consent, an `org_id` claim is included in the [access token](!oauth-access-token) and, when the `openid` scope is also requested, the ID token. The `org_id` property is also available at the user info and token introspection endpoints.
+When an OAuth client requests the `user:org:read` scope, the OAuth consent screen displays an **Organization selector** that allows the user to choose which Organizations to associate with the token. A user who belongs to Organizations must select at least one and can select up to 5. Clerk preselects the user's active Organization, or the first Organization in the list when the user has no active Organization in it. The [Device Authorization Grant](/docs/guides/configure/auth-strategies/oauth/device-authorization-grant) selects only one Organization. After the user selects their Organizations and grants consent, Clerk includes an `org_id` claim in the [access token](!oauth-access-token) and, when the `openid` scope is also requested, in the ID token. The `org_id` property is also available at the user info and token introspection endpoints.
+
+Clerk redirects back to the OAuth client with the `invalid_request` error when the selection has more than 5 Organizations, or when it is too large to fit in one token, which can happen with very long Organization names. To recover, the client starts the authorization again so that the user can select fewer Organizations. The user must be a member of every selected Organization. Otherwise, Clerk returns the `access_denied` error.
+
+#### Grant several Organizations in one consent
+
+When the user selects two or more Organizations, a single consent grants all of them. A JWT access token, the token introspection response (`POST /oauth/token_info`), and the Backend API token verification response describe the selection with these claims:
+
+- `org_id`: The default Organization, which is the first Organization in the submitted selection. Clerk's consent screen puts the user's active Organization first when the user selected it. Otherwise, the default is the first selected Organization in list order. A client that reads only `org_id` acts in that one Organization.
+- `granted_orgs`: An array of objects with an `id` and a `name`, with the default Organization first. Clerk includes this claim only when the user selected two or more Organizations.
+
+The following example shows the `granted_orgs` claim for a user who selected two Organizations:
+
+```json
+{
+  "org_id": "org_123",
+  "granted_orgs": [
+    { "id": "org_123", "name": "Acme" },
+    { "id": "org_456", "name": "Globex" }
+  ]
+}
+```
+
+The ID token and the `/oauth/userinfo` endpoint describe only the default Organization and don't include `granted_orgs`.
+
+Clerk fixes the set of Organizations when the user grants consent, and a token refresh keeps the same set. To change the set, the user must go through the consent flow again. A new consent doesn't revoke the tokens from an earlier consent. The earlier grant keeps issuing access tokens for its own set until its refresh token is revoked. A client revokes its refresh token by sending it to the `/oauth/token/revoke` endpoint.
+
+> [!WARNING]
+> `org_id` and `granted_orgs` record what the user chose at consent time. They carry no Role or Permission, and Clerk doesn't update them when the user later leaves an Organization, or when an Organization is renamed or deleted. If your server authorizes by Organization, it must first check that the token grants the Organization: the Organization's ID must match the `id` of an entry in `granted_orgs`, or match `org_id` when the token has no `granted_orgs`. Then it must check the user's current membership and Role itself before it acts, for example with the [Backend API](/docs/reference/backend-api){{ target: '_blank' }}. Treat `name` as a display label and use `id` as the identifier.
+
+To learn how to read these claims on your server, see [Verify OAuth tokens](/docs/guides/configure/auth-strategies/oauth/verify-oauth-tokens).
 
 ## Token expiration and management
 

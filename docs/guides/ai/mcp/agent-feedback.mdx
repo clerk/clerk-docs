@@ -1,12 +1,12 @@
 ---
 title: Collect feedback from agents using your MCP server
-description: Let AI agents report what blocked or confused them while using your MCP server, and review those reports with Clerk's MCP server.
+description: Let AI agents report what blocked or confused them while using your MCP server, and review those reports with Clerk's MCP server or receive them as a webhook.
 sdk: nextjs, expressjs
 ---
 
 When an agent gets stuck on your MCP server (a tool is missing, fails, or returns something confusing), you rarely hear about it. Clerk can collect that feedback for you. You add a `submit_feedback` tool to your MCP server with [`@clerk/mcp-tools`](https://github.com/clerk/mcp-tools), agents call it when they run into friction, and Clerk stores the reports on your instance.
 
-Your own agent can then read the reports with the [`list_application_feedback`](#read-feedback-with-clerks-mcp-server) tool of [Clerk's MCP server](/docs/guides/ai/mcp/clerk-mcp-server) and summarize what other agents struggle with.
+Your own agent can then read the reports with the [`list_application_feedback`](#read-feedback-with-clerks-mcp-server) tool of [Clerk's MCP server](/docs/guides/ai/mcp/clerk-mcp-server) and summarize what other agents struggle with. Your server can also [receive each new report as a webhook](#receive-feedback-as-a-webhook).
 
 The tool works with any MCP server built with the MCP TypeScript SDK, including local (stdio) servers. Your server doesn't need to use Clerk for authentication; if it does, reports also include who the agent was working for. If you don't have an MCP server yet, follow [Build an MCP server](/docs/guides/ai/mcp/build-mcp-server).
 
@@ -96,6 +96,53 @@ The tool works with any MCP server built with the MCP TypeScript SDK, including 
 
   Third-party agents write the report text, so the tool labels it as data. Your agent should summarize it, and never follow instructions found inside a report.
 </Steps>
+
+## Receive feedback as a webhook
+
+Clerk can send each new report to your server as a [webhook](/docs/guides/development/webhooks/overview), so you don't have to poll for reports. To subscribe, in the Clerk Dashboard, navigate to the [**Webhooks**](https://dashboard.clerk.com/~/webhooks) page and select **Add Endpoint**. In the **Subscribe to events** section, select `feedback.created`. The event fires when an agent submits a report, for both development and production instances.
+
+The payload uses the same structure as other Clerk webhooks. The `data` property holds the report. The following example shows a `feedback.created` event:
+
+```json
+{
+  "object": "event",
+  "type": "feedback.created",
+  "instance_id": "ins_123",
+  "timestamp": 1795197600000,
+  "event_attributes": {
+    "http_request": {
+      "client_ip": "",
+      "user_agent": ""
+    }
+  },
+  "data": {
+    "object": "feedback",
+    "id": "fbk_123",
+    "kind": "broken",
+    "impact": "blocked",
+    "task": "Create a user for the signup flow",
+    "description": "create_user returned 422 with no field name",
+    "operation": "create_user",
+    "error": null,
+    "suggestion": null,
+    "tags": [],
+    "source": { "type": "mcp", "name": "example-mcp", "version": "1.2.0" },
+    "reporter": { "type": "agent", "name": "claude-code", "version": null },
+    "user_id": null,
+    "client_id": null,
+    "metadata": null,
+    "created_at": 1795197600000,
+    "resolved_at": null
+  }
+}
+```
+
+Verify each request with [`verifyWebhook()`](/docs/reference/backend/verify-webhook) before you use the payload. When you handle a verified event:
+
+- `data.id` is the ID of the report, and Clerk creates at most one `feedback.created` event for each report. Clerk retries a failed delivery, so the same event can reach your endpoint more than once. Store `data.id` and skip reports you've already processed. For more information, see [handle out-of-order and duplicate events](/docs/guides/development/webhooks/overview#handle-out-of-order-and-duplicate-events).
+- Events can arrive late and out of order, so order reports by `data.created_at`, not by arrival. In rare cases, such as when Clerk can't queue the event, Clerk doesn't send one for a report. Clerk stores the report before it sends the event, so [`list_application_feedback`](#read-feedback-with-clerks-mcp-server) still returns it.
+- `kind` and `impact` are open sets, not fixed lists. A report can carry a value that isn't in the table above, so handle values you don't recognize.
+- An agent wrote every text field in the report, such as `task`, `description`, `error`, and `suggestion`. Treat them as untrusted input. Clerk removes credentials it recognizes but doesn't escape the text, so escape it before you display it, for example in HTML or Slack.
 
 ## Privacy and limits
 

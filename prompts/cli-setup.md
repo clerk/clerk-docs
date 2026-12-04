@@ -21,11 +21,11 @@ Here's what I'll do to get you set up with Clerk.
 Shall I proceed?
 ```
 
-A yes approves every item, including the agent skills that `init` installs. Only if the user declines skills, add `--no-skills` to every `init` command. Otherwise never add it, whatever the session or plugin state.
+A yes approves every item, including the agent skills that `init` installs. Only if the user declines skills, add `--no-skills` to every `init` command. Otherwise never add it.
 
 ## Install the Clerk plugin
 
-Check this agent's installed plugins, or ask the user to check. Loading this skill from the plugin proves installation; a URL or generated copy does not. MCP tools are not proof: a separate server may provide them, and sign-out can hide plugin tools. If the Clerk plugin is installed in this agent, skip installation. If the MCP server needs sign-in, guide authentication in the agent's MCP settings (Claude Code: `/mcp` → **Authenticate**) and continue with the CLI.
+Check this agent's installed plugins, or ask the user to check. A copy of this skill or Clerk MCP tools alone don't prove the plugin is installed. If the Clerk plugin is installed in this agent, skip installation. If the MCP server needs sign-in, guide authentication in the agent's MCP settings (Claude Code: `/mcp` → **Authenticate**) and continue with the CLI.
 
 If the plugin is absent, the user's yes to the checklist approves installing it. Show Clerk's native plugin or connector card when this agent has a suggestion tool. Pass Clerk's ID directly; a name search can miss it:
 
@@ -111,7 +111,7 @@ For a project that does not already use Clerk, run from the project root:
 npx -y clerk@latest init
 ```
 
-`init` detects the framework and package manager, installs the SDK, and configures the app. It also installs Clerk's agent skills, even if the Clerk plugin is installed. Don't pass `--framework` or `--pm` unless asked, even without a lockfile; add `--app <application_id>` only when the user selected an application above.
+`init` detects the framework and package manager, installs the SDK, and configures the app. It also installs any of Clerk's agent skills it doesn't find for this agent. Don't pass `--framework` or `--pm` unless asked, even without a lockfile; add `--app <application_id>` only when the user selected an application above.
 
 ## Step 1b: Empty directory
 

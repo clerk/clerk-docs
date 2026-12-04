@@ -85,6 +85,41 @@ The primary security difference between EASIE SSO and SAML SSO is that EASIE dep
 
 For more information, see the [EASIE docs](https://easie.dev#security).
 
+## Find a user's identity provider ID
+
+Each IdP assigns its own ID to a user. Clerk stores that ID on the account that links the user to the IdP, so where you read it depends on how the user connects to your app. The field names below are the ones the [Backend API](/docs/reference/backend-api){{ target: '_blank' }} returns on a user.
+
+| Connection type | Where to read the IdP's user ID |
+| - | - |
+| Social connection (OAuth) | `provider_user_id` on the matching entry in the user's `external_accounts`. If you use a Clerk SDK, read [`ExternalAccount.providerUserId`](/docs/reference/types/external-account). |
+| Enterprise SSO (SAML or OIDC) | `provider_user_id` on the matching entry in the user's `enterprise_accounts`. If you use a Clerk SDK, read [`EnterpriseAccount.providerUserId`](/docs/reference/types/enterprise-account). |
+| Directory Sync | `external_id` on the matching entry in the user's `directories`. The Backend API returns `directories` only when the request includes `include_directory_data=true`. |
+
+> [!NOTE]
+> `provider_user_id` is different from the user's `external_id` (`User.externalId` if you use a Clerk SDK). `external_id` is an ID that you set to link a Clerk user to a record in your own system. The `external_id` on a `directories` entry is a separate value that the IdP sets.
+
+### Enterprise SSO user IDs
+
+The value depends on the protocol:
+
+- **SAML**: Clerk reads the attribute mapped to **User ID** under **Attribute mapping** on the connection's **SSO** tab. It doesn't fall back to the SAML `NameID`, so `provider_user_id` is `null` if the IdP doesn't send that attribute. The [SAML setup guides](#saml) cover each provider's mapping.
+- **OIDC**: Clerk reads the `sub` claim by default.
+
+Clerk records the value when it creates the enterprise account, at the user's first SSO sign-in, and doesn't update it on that account afterward.
+
+> [!WARNING]
+> If a SAML IdP starts sending the attribute mapped to **User ID** after users signed in without it, their existing enterprise accounts keep a `null` `provider_user_id`. Depending on the connection's domains and access policy, their next sign-in may create a second account, require account linking, or fail. Plan for existing users before changing the IdP's SAML attributes or the connection's **User ID** mapping.
+
+### Directory Sync user IDs
+
+The value is the SCIM `externalId` that the IdP sends for the user, so it's available before the user's first SSO sign-in. To read it, pass `include_directory_data=true` to [`GET /v1/users`](/docs/reference/backend-api/tag/users/GET/users){{ target: '_blank' }} or [`GET /v1/users/{user_id}`](/docs/reference/backend-api/tag/users/GET/users/\{user_id}){{ target: '_blank' }}.
+
+Clerk stores the value when the directory provisions the user and updates it when the IdP sends a different one. It's `null` if the IdP doesn't send an `externalId`, or if the IdP hasn't updated the user since Clerk began storing the value. The [Directory Sync guide](/docs/guides/configure/auth-strategies/enterprise-connections/directory-sync#synced-user-attributes) covers what each IdP sends.
+
+If the IdP doesn't send the ID you need, [map it to a custom attribute](/docs/guides/configure/auth-strategies/enterprise-connections/custom-attribute-mapping) in the user's `publicMetadata`.
+
+Use `external_id` to identify a user before their first SSO sign-in. Don't assume it matches the user's `provider_user_id`, because Clerk reads the two values from different sources.
+
 ## Frequently asked questions (FAQ)
 
 ### Can I use multiple identifiers or authentication methods with enterprise connections?

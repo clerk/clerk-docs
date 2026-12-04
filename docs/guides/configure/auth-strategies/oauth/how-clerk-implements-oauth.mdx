@@ -211,6 +211,34 @@ To learn how to read these claims on your server, see [Verify OAuth tokens](/doc
 - Device codes and user codes expire **after 10 minutes**.
 - OIDC `id_token`s expire **after 1 day**.
 
+### Refresh token rotation
+
+Clerk replaces a refresh token every time a client uses it. The response to a refresh contains a new access token and a new refresh token, and the refresh token the client sent stops working.
+
+If a client sends a refresh token that has already been replaced, and the instance's [refresh token grace period](#refresh-token-grace-period) doesn't allow the retry, Clerk treats it as token reuse. It rejects the request and revokes the access and refresh tokens from that authorization, so the user has to authorize the client again. Clerk records this as an `oauth_token.revoked` event with the reason `refresh_token_reuse` in [Application Logs](/docs/guides/dashboard/logs/application-logs).
+
+A resource server that verifies JWT access tokens without calling Clerk keeps accepting a revoked one until it expires. If you need revocation to take effect immediately, use [opaque access tokens](#access-token-format).
+
+### Refresh token grace period
+
+A client that refreshes and never receives the response, for example because the network dropped, retries with the refresh token it just used. Without a grace period, that retry counts as token reuse. This is a common reason MCP clients ask users to reconnect.
+
+With a grace period, Clerk accepts the previous refresh token once more for a short time after a refresh and returns a new pair of tokens:
+
+- Clerk accepts only the refresh token that the most recent refresh replaced. Older refresh tokens still count as reuse.
+- The retry replaces the tokens from the refresh whose response was lost, so the previous refresh token can't be used again.
+- The grace period only affects the token endpoint. [Token introspection](/docs/reference/frontend-api/tag/oauth2-identity-provider/POST/oauth/token_info){{ target: '_blank' }} still reports a replaced refresh token as inactive.
+
+The setting applies to every OAuth application on the instance, including CIMD and dynamically registered clients. Applications using Clerk's legacy OAuth implementation don't support it. The value is between 0 and 60 seconds, and 0 means each refresh token can be used only once. New Clerk instances start at 30 seconds, which Clerk recommends. Instances created before the setting existed start at 0. A production instance created from a development instance keeps the development instance's value.
+
+To change it, in the Clerk Dashboard, navigate to the [**OAuth applications**](https://dashboard.clerk.com/~/oauth-applications) page and select the **Settings** tab. Under **Refresh tokens**, turn **Refresh token grace period** on or off, set the number of seconds, and select **Save**.
+
+You can also configure the setting through the Clerk CLI:
+
+```sh {{ filename: 'terminal' }}
+npx clerk@latest api instance/oauth_application_settings -X PATCH -d '{"refresh_token_rotation_grace_period":30}'
+```
+
 ## Access token format
 
 Clerk issues [OAuth access tokens](!oauth-access-token) as [JSON Web Tokens (JWTs)](/docs/guides/how-clerk-works/tokens-and-signatures#json-web-tokens-jwts) by default. JWTs are self-contained tokens that can be verified without making a network request to Clerk's servers.

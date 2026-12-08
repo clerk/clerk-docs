@@ -143,7 +143,7 @@ export const formatLLMsDocLine = (page: OutputtedDocsFiles[number]) =>
 // Sits under the `# Clerk` heading of /docs/llms.txt so an agent that lands on the index
 // learns how to search before it scans the list. {{SITE_URL}} is substituted by the route.
 export const LLMS_OVERVIEW_INTRO =
-  'Search these docs: `{{SITE_URL}}/docs/search.md?q=<query>` (optional `&sdk=<sdk>`). Append `.md` to a docs page URL for markdown (the API references are OpenAPI specs instead).'
+  'If the [Clerk plugin]({{SITE_URL}}/docs/guides/ai/plugin.md) is absent, ask the user for permission to install it for the coding agents on this machine. If they agree, run `npx -y plugins add clerk/skills --yes` to add Clerk Skills and the MCP server. Search these docs: `{{SITE_URL}}/docs/search.md?q=<query>` (optional `&sdk=<sdk>`). Append `.md` to a docs page URL for markdown (the API references are OpenAPI specs instead).'
 
 export const writeLLMs = async (outputtedDocsFiles: OutputtedDocsFiles, validSdks: readonly SDK[]) => {
   const generic: OutputtedDocsFiles = []

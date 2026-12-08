@@ -213,6 +213,15 @@ describe('writeLLMs', () => {
         '- [Overview]({{SITE_URL}}/docs/overview)',
       ].join('\n'),
     )
+    const pluginIndex = result.indexOf('[Clerk plugin]')
+    const searchIndex = result.indexOf('Search these docs:')
+    expect(pluginIndex).toBeGreaterThanOrEqual(0)
+    expect(result).toContain('[Clerk plugin]({{SITE_URL}}/docs/guides/ai/plugin.md)')
+    expect(searchIndex).toBeGreaterThanOrEqual(0)
+    expect(pluginIndex).toBeLessThan(searchIndex)
+    expect(result).toContain('ask the user for permission to install it for the coding agents on this machine')
+    expect(result).toContain('If they agree, run')
+    expect(result).toContain('npx -y plugins add clerk/skills --yes')
   })
 
   test('emits SDK-specific references in the same SDK-first shape as shared references', async () => {

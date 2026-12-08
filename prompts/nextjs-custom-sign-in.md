@@ -1,0 +1,7 @@
+# Build a custom sign-in page with Clerk
+
+In this Next.js project, build a dedicated `/sign-in` page with Clerk's `<SignIn />` component. Follow [the Next.js guide](https://clerk.com/docs/nextjs/guides/development/custom-sign-in-or-up-page.md) for the current route, public access, and redirect settings.
+
+First check whether the Clerk plugin is installed in this agent. It includes Clerk skills and the MCP server. An MCP server that needs authentication does not mean the plugin is absent; help the user sign in without reinstalling it. If the plugin is absent, ask the user before installing it for the coding agents on this machine. In Claude Code, after they agree, run `npx -y plugins add clerk/skills --yes`: Claude's connector card adds only MCP, and this project may already use Clerk, so `init` will not run to supply skills. In other agents, offer a native install card if it adds the full plugin; otherwise run the same fallback after the user agrees. Verify that the plugin and its skills are installed. If the plugin cannot be installed, connect the Clerk MCP server directly when supported.
+
+Inspect the project without reading environment files. If Clerk is not set up yet, use the [Next.js setup prompt](https://clerk.com/docs/nextjs/getting-started/quickstart.md) first. If it is already configured, preserve its existing application and keys; do not initialize Clerk again. Add the sign-in page, make the route public, set the sign-in and fallback redirect URLs, then run the app and verify the page and sign-in flow.

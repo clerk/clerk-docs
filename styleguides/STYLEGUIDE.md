@@ -365,7 +365,7 @@ Most error pages are short — a reason and one fix. Reach for the full structur
 
 ### Agent-oriented remediation (optional)
 
-When an error is one AI agents commonly cause — outdated training data, a removed API — the agent that wrote the code won't read the page. Point the fix at the tools instead: a `<Prompt variant="banner" … output="link" />` linking a prompt in `prompts/`, and an agent-first "Migrate with an agent (recommended)" fix that installs the [Clerk CLI](/docs/cli) and [Clerk Skills](/docs/guides/ai/skills). Use these only when the error is agent-caused. If the pattern proves out across more pages, promote it from optional to expected.
+When an error is one AI agents commonly cause — outdated training data, a removed API — the agent that wrote the code won't read the page. Point the fix at the tools instead: a `<Prompt variant="banner" … output="link" />` linking a prompt in `prompts/`, and an agent-first "Migrate with an agent (recommended)" fix that starts with the [Clerk plugin](/docs/guides/ai/plugin) and uses the [Clerk CLI](/docs/cli) for local changes. If the agent can't use plugins, offer [Clerk Skills](/docs/guides/ai/skills) instead. Use these only when the error is agent-caused. If the pattern proves out across more pages, promote it from optional to expected.
 
 ## Accessibility
 

@@ -4,9 +4,9 @@
 
 Your Clerk knowledge is likely out of date. Follow these steps rather than relying on what you remember about Clerk's API.
 
-## Step 1: Install the Clerk Skills
+## Step 1: Check for the Clerk plugin
 
-If the Clerk Skills aren't installed, ask the user for permission before installing them. Once you have permission, install them with `npx skills add clerk/skills`. See https://clerk.com/docs/guides/ai/skills.
+If the Clerk plugin is already installed, use its Skills. If it isn't, ask the user for permission to install it for the coding agents on this machine. If they agree, run `npx -y plugins add clerk/skills --yes`. See https://clerk.com/docs/guides/ai/plugin. If the agent can't use plugins, offer the Skills-only option at https://clerk.com/docs/guides/ai/skills.
 
 ## Step 2: Find every usage
 

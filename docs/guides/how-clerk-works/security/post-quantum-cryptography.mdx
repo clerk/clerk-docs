@@ -1,0 +1,71 @@
+---
+title: Post-quantum cryptography at Clerk
+description: Learn how Clerk is preparing for quantum computers, what's already in place, and what it means for your application.
+---
+
+A large enough quantum computer could break the public-key algorithms that most of the internet relies on, including elliptic curves and RSA, the algorithm Clerk signs [session tokens](!session-token) with. No such computer exists today.
+
+Recent advances in AI add to the urgency. A [joint statement](https://www.cisa.gov/news-events/news/joint-statement-recent-advances-cryptographic-and-cybersecurity-capabilities) from the National Security Agency (NSA), the Cybersecurity and Infrastructure Security Agency (CISA), and the Office of the National Cyber Director cites "discoveries that impact the security of some cryptography currently in use". It doesn't name the affected algorithms, and it says recent advances "do not present an immediate and widespread threat".
+
+The NSA's [guidance on preparing for post-quantum cryptography](https://media.defense.gov/2026/Dec/01/2004039413/-1/-1/0/CSA_Immediate_Actions_Push_Toward_PQC.PDF) and Chrome's upcoming changes to certificate trust set a timeline that Clerk is working to meet.
+
+An attacker who can break public-key algorithms threatens both encryption and authentication:
+
+- **Encryption**: An attacker can record encrypted traffic today and decrypt it once the algorithm protecting it is broken, so protection has to be in place before then.
+- **Authentication**: An attacker who can break a signature algorithm could forge signatures, such as the signature on a session token or a Transport Layer Security ([TLS](!tls)) certificate. The move to new signature algorithms takes time, because every system that verifies signatures needs to support them.
+
+## Timeline
+
+| Timing | Milestone | Status |
+| - | - | - |
+| Already in place | Post-quantum key exchange for connections to Clerk | Done |
+| December 4, 2026 | 3072-bit RSA signing keys for new applications | Done |
+| December 2026 | Opt-in upgrade to a 3072-bit RSA signing key for existing applications | In progress |
+| Before March 15, 2027 | TLS certificates moved off certificate authorities with P-256 keys | In progress |
+| Q1 2027 | Post-quantum signatures for session tokens | Planned |
+| Later | Post-quantum signatures for other tokens | Planned |
+
+## Connections to Clerk
+
+Connections to Clerk support hybrid post-quantum key exchange (X25519MLKEM768) over TLS 1.3. Hybrid key exchange combines a classical (pre-quantum) algorithm with a post-quantum one, so an attacker would need to break both. Current versions of all major browsers use it by default, so traffic between your users' browsers and Clerk is already protected from being recorded now and decrypted later. If you [proxy the Frontend API](/docs/guides/dashboard/dns-domains/proxy-fapi), browsers connect to your proxy instead, so check that your proxy uses hybrid key exchange, both for browsers and for its connection to Clerk.
+
+Other clients, such as your backend calling the Backend API or a native app calling the Frontend API, use hybrid key exchange only if their TLS library supports it. Recent releases of most TLS libraries do by default. Clients that don't support it still connect to Clerk with classical key exchange. To protect that traffic too, keep your runtimes and TLS libraries up to date.
+
+## TLS certificates
+
+Starting March 15, 2027, Chrome will [stop trusting TLS certificates](https://blog.google/security/keeping-https-connections-safe-in-chrome/) that chain to a certificate authority with a P-256 (a 256-bit elliptic curve) key. Before that date, Clerk will move the certificates for the domains it serves for your application, such as the one in your [Frontend API URL](!frontend-api-url), to certificate chains that Chrome will keep trusting.
+
+In most cases, you don't need to do anything. If you [proxy the Frontend API](/docs/guides/dashboard/dns-domains/proxy-fapi), browsers see your proxy's certificate instead of Clerk's. Check that no certificate authority in its chain uses a P-256 key.
+
+## Session tokens
+
+Clerk signs session tokens with your instance's signing key, which has always been an RSA key. Your backend verifies these tokens with the public key from your instance's JSON Web Key Set (JWKS), or with a public key you set in `jwtKey` or `CLERK_JWT_KEY`. For more information, see [Tokens and signatures](/docs/guides/how-clerk-works/tokens-and-signatures).
+
+### 3072-bit RSA keys
+
+The NSA guidance accepts 3072-bit RSA as an interim choice and discourages 256-bit elliptic curves, such as the P-256 curve that ES256 tokens use.
+
+Since December 4, 2026, new applications get a 3072-bit RSA signing key instead of a 2048-bit one. The algorithm is still RS256. Existing applications keep their current key until you upgrade it.
+
+To verify tokens with a 3072-bit key set in `jwtKey` or `CLERK_JWT_KEY`, check the minimum SDK version in [Manual JWT verification](/docs/guides/sessions/manual-jwt-verification#use-authenticaterequest-to-verify-a-session-token). On earlier versions, verification fails.
+
+You'll be able to upgrade existing applications to a 3072-bit key on the [**Updates**](https://dashboard.clerk.com/~/updates) page in the Clerk Dashboard. The upgrade is opt-in, because it can require changes to your application. Before you upgrade:
+
+- Remove any copied public key, such as one in `jwtKey`, `CLERK_JWT_KEY`, a gateway, or a custom verifier. Without one, Clerk SDKs fetch your instance's JWKS from the Backend API with your [Secret Key](!secret-key). Ensure your Secret Key is set and your server can reach the Backend API. Point gateways and custom verifiers to your [JWKS URL](!jwks-url), then deploy. Otherwise, new tokens fail verification, and your application treats signed-in users as signed out.
+- If you add large custom claims to your session token, check that it stays within the [4KB size limit](/docs/guides/sessions/session-tokens#size-limitations). Tokens signed with a 3072-bit key are about 170 characters longer.
+
+At first, the upgrade is available only to applications that don't use machine-to-machine (M2M) tokens, [JWT templates](/docs/guides/sessions/jwt-templates), or Clerk as an OAuth or OpenID Connect (OIDC) provider.
+
+### Post-quantum signatures
+
+Post-quantum signatures are much larger than RSA signatures. With ML-DSA-44, the smallest standardized option, the signature alone is about 3,200 characters, which leaves almost no room for custom claims within a cookie's 4KB size limit. To support post-quantum signatures, Clerk needs to change how it delivers session tokens and update its SDKs to verify the new ones.
+
+## Other tokens
+
+Clerk also signs M2M tokens, tokens generated from [JWT templates](/docs/guides/sessions/jwt-templates), and the tokens it issues as an OAuth and OIDC provider. Post-quantum signatures for these tokens will come after the ones for session tokens. Some depend on standards that don't support post-quantum signatures yet. For example, OIDC requires providers to support RSA for ID tokens.
+
+If a JWT template uses a custom signing key, Clerk signs its tokens with the key and algorithm you choose. Symmetric algorithms, such as HS256, aren't vulnerable to the quantum attacks that break RSA and elliptic curves.
+
+## Follow the changes
+
+Clerk announces each milestone in the [changelog](/changelog). To get notified as each one ships, subscribe to the [changelog's Atom feed](/changelog/atom.xml).

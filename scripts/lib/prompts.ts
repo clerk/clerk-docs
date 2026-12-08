@@ -116,6 +116,61 @@ function markdownDetails(content: string) {
   return { commands, globalInstalls, quickstartUrls }
 }
 
+function clerkCommandFamily(command: string) {
+  const invocation = command.replace(packageRunnerCommand, '').trim()
+  const [first, second] = invocation.split(/\s+/)
+  if (['auth', 'apps', 'users', 'enable', 'config'].includes(first)) return `${first} ${second ?? ''}`.trim()
+  return first
+}
+
+function checkNextjsPromptDrift(prompts: Prompt[], report: (prompt: Prompt, message: string, line?: number) => void) {
+  const nextjs = prompts.find(({ name }) => name === 'nextjs-quickstart.md')
+  const shared = prompts.find(({ name }) => name === 'cli-setup.md')
+  if (!nextjs || !shared) return
+
+  const sharedSnippets = markdownDetails(shared.content).commands
+  const sharedCommands = sharedSnippets.map(({ command }) => command)
+  const sharedFamilies = new Set(sharedCommands.map(clerkCommandFamily))
+
+  for (const prompt of [nextjs, shared]) {
+    const { commands } = markdownDetails(prompt.content)
+    if (
+      !['npx -y clerk@latest', 'pnpm dlx clerk@latest', 'bunx clerk@latest', 'yarn dlx clerk@latest'].every((runner) =>
+        prompt.content.includes(runner),
+      )
+    ) {
+      report(prompt, 'document the versioned CLI and project package runners')
+    }
+    if (!commands.some(({ command, type }) => type === 'code' && /\bclerk@latest init$/.test(command))) {
+      report(prompt, 'setup must keep plain clerk init as the default path')
+    }
+  }
+
+  for (const { command, line } of markdownDetails(nextjs.content).commands) {
+    // This is a runner template, not a command an agent should execute.
+    if (command.includes('<command>')) continue
+
+    const family = clerkCommandFamily(command)
+    if (!sharedFamilies.has(family)) {
+      report(nextjs, `Clerk CLI command is not covered by the generated setup prompt: \`${command}\``, line)
+      continue
+    }
+
+    if (family !== 'init') continue
+    const flags = command.match(/\s--[\w-]+/g) ?? []
+    if (flags.some((flag) => ![' --app', ' --framework', ' --pm'].includes(flag))) {
+      report(nextjs, `Clerk init flag is not part of the shared Next.js setup path: \`${command}\``, line)
+    } else if (
+      (flags.includes(' --framework') || flags.includes(' --pm')) &&
+      !sharedCommands.some((sharedCommand) =>
+        /\binit --framework <framework> --pm <package-manager>/.test(sharedCommand),
+      )
+    ) {
+      report(nextjs, 'the generated setup prompt no longer documents init --framework and --pm', line)
+    }
+  }
+}
+
 export function checkPromptInvariants(prompts: Prompt[], routableDocsHrefs: Iterable<string>) {
   const vfiles = new Map<string, VFile>()
   const docsHrefs = new Set(routableDocsHrefs)
@@ -171,6 +226,8 @@ export function checkPromptInvariants(prompts: Prompt[], routableDocsHrefs: Iter
       }
     }
   }
+
+  checkNextjsPromptDrift(prompts, report)
 
   return [...vfiles.values()]
 }

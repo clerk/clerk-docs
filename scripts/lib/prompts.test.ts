@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { PROMPT_FRAMEWORKS, withFrameworkHint } from '../../../src/lib/prompt-framework'
 import { checkPromptInvariants, validatePromptInvariants, type Prompt } from './prompts'
@@ -13,7 +14,147 @@ function codeFence(content: string, info = 'bash') {
   return ['```' + info, content, '```'].join('\n')
 }
 
+function replaceOnce(original: Prompt, before: string, after: string): Prompt {
+  expect(original.content).toContain(before)
+  return { ...original, content: original.content.replace(before, after) }
+}
+
+const nextjsPrompt = prompt(
+  readFileSync(new URL('../../prompts/nextjs-quickstart.md', import.meta.url), 'utf8'),
+  'nextjs-quickstart.md',
+)
+const sharedPrompt = prompt(
+  readFileSync(new URL('../../prompts/cli-setup.md', import.meta.url), 'utf8'),
+  'cli-setup.md',
+)
+const currentPromptHrefs = [nextjsPrompt.content, sharedPrompt.content].flatMap((content) =>
+  [...content.matchAll(/https:\/\/clerk\.com(\/docs\/[^\s`|)>]+\/getting-started\/quickstart)\.md/g)].map(
+    ([, href]) => href,
+  ),
+)
+const runnerExamples = [
+  'npx -y clerk@latest',
+  'pnpm dlx clerk@latest',
+  'bunx clerk@latest',
+  'yarn dlx clerk@latest',
+].join(', ')
+const nextjsSetup = prompt(
+  [
+    runnerExamples,
+    codeFence('npx -y clerk@latest init'),
+    codeFence('npx -y clerk@latest init --app <application_id>'),
+    codeFence('npx -y clerk@latest init --framework <framework> --pm <package-manager>'),
+  ].join('\n'),
+  'nextjs-quickstart.md',
+)
+const sharedSetup = prompt(
+  [
+    runnerExamples,
+    codeFence('npx -y clerk@latest init'),
+    codeFence('npx -y clerk@latest init --framework <framework> --pm <package-manager>'),
+  ].join('\n'),
+  'cli-setup.md',
+)
+
+describe('Next.js setup prompt drift', () => {
+  it('accepts the current dedicated and generated prompts, including intentional Next.js flags', () => {
+    expect(() => validatePromptInvariants([nextjsPrompt, sharedPrompt], currentPromptHrefs)).not.toThrow()
+  })
+
+  it('accepts matching commands without requiring particular safety prose', () => {
+    expect(() => validatePromptInvariants([nextjsSetup, sharedSetup], [])).not.toThrow()
+  })
+
+  it('rejects a dedicated command that is absent from the generated prompt', () => {
+    const changed = { ...nextjsSetup, content: `${nextjsSetup.content}\n\`npx -y clerk@latest unknown\`` }
+    expect(() => validatePromptInvariants([changed, sharedSetup], [])).toThrow(
+      'not covered by the generated setup prompt',
+    )
+  })
+
+  it('rejects unrequested --no-skills on Next.js init', () => {
+    const changed = {
+      ...nextjsSetup,
+      content: `${nextjsSetup.content}\n${codeFence('npx -y clerk@latest init --no-skills')}`,
+    }
+    expect(() => validatePromptInvariants([changed, sharedSetup], [])).toThrow(
+      'Clerk init flag is not part of the shared Next.js setup path',
+    )
+  })
+
+  it('rejects removal of the canonical plain init command', () => {
+    const changed = replaceOnce(sharedSetup, codeFence('npx -y clerk@latest init'), '')
+    expect(() => validatePromptInvariants([nextjsSetup, changed], [])).toThrow(
+      'setup must keep plain clerk init as the default path',
+    )
+  })
+
+  it('rejects removal of the dedicated plain init command while other init forms remain', () => {
+    const changed = replaceOnce(
+      nextjsSetup,
+      codeFence('npx -y clerk@latest init'),
+      codeFence('npx -y clerk@latest init --app app_123'),
+    )
+    expect(() => validatePromptInvariants([changed, sharedSetup], [])).toThrow(
+      'setup must keep plain clerk init as the default path',
+    )
+  })
+
+  it('requires the shared prompt to document framework and package-manager flags used by Next.js', () => {
+    const changed = replaceOnce(
+      sharedSetup,
+      codeFence('npx -y clerk@latest init --framework <framework> --pm <package-manager>'),
+      '',
+    )
+    expect(() => validatePromptInvariants([nextjsSetup, changed], [])).toThrow(
+      'the generated setup prompt no longer documents init --framework and --pm',
+    )
+  })
+
+  it.each([
+    { original: nextjsSetup, other: sharedSetup },
+    { original: sharedSetup, other: nextjsSetup },
+  ])('rejects removal of a package runner from $original.name', ({ original, other }) => {
+    const changed = replaceOnce(original, 'pnpm dlx clerk@latest', '')
+    expect(() => validatePromptInvariants([changed, other], [])).toThrow(
+      'document the versioned CLI and project package runners',
+    )
+  })
+
+  it.each([
+    { original: nextjsSetup, other: sharedSetup },
+    { original: sharedSetup, other: nextjsSetup },
+  ])('rejects mandatory login before init in $original.name', ({ original, other }) => {
+    const changed = {
+      ...original,
+      content: `## Sign in\n${codeFence('npx -y clerk@latest auth login')}\n${original.content}`,
+    }
+    expect(() => validatePromptInvariants([changed, other], [])).toThrow(
+      'do not require Clerk authentication before initialization',
+    )
+  })
+})
+
 describe('validatePromptInvariants', () => {
+  it.each(['ios', 'android'])('keeps the shared command checks on the %s prompt', (sdk) => {
+    const name = `${sdk}-quickstart.md`
+    const nativePrompt = prompt(readFileSync(new URL(`../../prompts/${name}`, import.meta.url), 'utf8'), name)
+    const hrefs = [
+      ...nativePrompt.content.matchAll(/https:\/\/clerk\.com(\/docs\/[^\s`|)>]+\/getting-started\/quickstart)\.md/g),
+    ].map(([, href]) => href)
+    expect(checkPromptInvariants([nativePrompt], hrefs)).toEqual([])
+
+    const unsafePrompt = {
+      ...nativePrompt,
+      content: `${nativePrompt.content}\n${codeFence('clerk init')}\n\`npm install -g clerk\``,
+    }
+    const messages = checkPromptInvariants([unsafePrompt], hrefs).flatMap((file) =>
+      file.messages.map(({ message }) => message),
+    )
+    expect(messages).toContain('use a package runner with clerk@latest instead of `clerk init`')
+    expect(messages).toContain('do not install the Clerk CLI globally')
+  })
+
   it('accepts current package-runner, setup, and quickstart forms', () => {
     expect(() =>
       validatePromptInvariants(

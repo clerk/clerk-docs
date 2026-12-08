@@ -1,0 +1,192 @@
+---
+title: Migrate from the Vercel Marketplace
+description: Move your users from a Vercel-managed Clerk app to a Clerk application you own, with the Clerk CLI.
+---
+
+When you install Clerk from the [Vercel Marketplace](/docs/guides/development/integrations/platforms/vercel-marketplace), Vercel creates and manages a Clerk application for your project. You can open it in the Clerk Dashboard, but Vercel controls its billing, its production domain, and its deletion. You can't transfer it to another workspace. To move off it, migrate between Clerk instances: export your users from the Vercel-managed app, import them into a Clerk app you own, move your domain to your Clerk app, then switch your Vercel project to its keys.
+
+## Migrate with an AI agent
+
+<Include src="./_partials/use-skills" />
+
+## What you need
+
+### A Clerk app to move to
+
+If you've opened the Clerk Dashboard with **Open in Clerk** in Vercel, you may be signed in to a separate Clerk account that uses your Vercel account's email. Sign in with the Clerk account that should own your new app before you create it.
+
+In the [Clerk Dashboard](https://dashboard.clerk.com), create an app in a [workspace](/docs/guides/dashboard/overview#workspaces) you own. The Vercel-managed workspace can't create apps. A new app has only a development instance. You'll create its production instance after you [choose your production domain](#choose-your-production-domain).
+
+### Set up the Clerk CLI
+
+<Include src="./_partials/cli-prerequisites" />
+
+This guide passes your Clerk app's ID with `--app` on every import, so sign in and link instead of using a Secret Key. Run `clerk whoami` to see the ID, which starts with `app_`.
+
+### Your Vercel-managed Secret Key
+
+Export from the Vercel-managed instance your live site uses. That's the production instance, unless the Vercel-managed app never got a production domain. Then Vercel puts the development instance's keys in your project's **Production** environment, and your users are in the development instance.
+
+To check, on the Clerk integration's page in Vercel, select **Open in Clerk**, then compare the [**Users**](https://dashboard.clerk.com/~/users) page of each instance. Copy the Secret Key of the instance with your users from its [**API keys**](https://dashboard.clerk.com/~/api-keys) page. The keys on the integration's page in Vercel belong to the development instance. If **Open in Clerk** signed you in to a separate account, sign back in with your own account afterward.
+
+### Your linked Vercel project
+
+The last migration steps run [Vercel CLI](https://vercel.com/docs/cli) commands against your Vercel project. In the project directory you linked with `clerk link`, install the Vercel CLI and link your Vercel project:
+
+```sh {{ filename: 'terminal' }}
+npm install -g vercel
+vercel link
+```
+
+## Choose your production domain
+
+Create your production instance on a domain you own. Clerk also accepts your project's `*.vercel.app` address, but some features, like the Account Portal, don't work on it.
+
+If your domain is attached to the Vercel-managed app, Clerk can't use it until you [free it](#free-your-domain). Choose one of two approaches:
+
+- **Test on another domain first:** Create the production instance on a subdomain of your domain, such as `app.example.com`, or on a separate domain you own. Then import and test your users there. After you free your domain, change the production instance's domain to it. Your live site's sign-in stops only for the final switch.
+- **Free your domain first:** Change the Vercel-managed app's domain, then create the production instance on your domain, import, and test. Your live site's sign-in stays down while you import and test, so schedule a maintenance window.
+
+If the Vercel-managed app has no production domain, there's nothing to free. Create the production instance on your domain.
+
+### Free your domain
+
+To free your domain, in Vercel, open the Clerk integration's settings, select **Change Configuration**, and set the **Production domain** to a different domain you own. The Vercel-managed app and its users stay available. If you delete the Clerk resource, which is Vercel's name for the Vercel-managed app, that also frees your domain. But it permanently deletes your users, so you'll delete it last, after your Clerk app is online. Either way, sign-in on your live site stops working until you switch your Vercel project to your Clerk app's keys.
+
+If you're testing on another domain first, free your domain in the [final import step](#run-a-final-import-then-free-your-domain).
+
+### Create your production instance
+
+1. In the Clerk Dashboard, open your Clerk app.
+1. At the top of the Clerk Dashboard, select **Development**, then select **Create production instance**.
+1. Choose whether to clone your development instance's settings, and enter the domain for the approach you chose. If you enter a subdomain of the domain the Vercel-managed app still holds, choose **Secondary application** when Clerk asks. **Primary application** claims the root domain.
+1. Set up the DNS records that the [**Domains**](https://dashboard.clerk.com/~/domains) page lists. If you're using the domain you freed and Vercel manages its DNS, replace the Clerk records Vercel added with these. For the rest of the production setup, see [Deploy your Clerk app to production](/docs/guides/development/deployment/production).
+
+## What migrates
+
+The same data as any [migration between Clerk instances](/docs/guides/development/migrating/clerk-to-clerk#what-migrates):
+
+- **Passwords and time-based one-time password (TOTP) secrets:** Only from the Clerk Dashboard export. Users who never set a password, such as those who signed up with a social connection or an email code, import without one. To keep their sign-in working, turn on the same [sign-in options](/docs/guides/configure/auth-strategies/sign-up-sign-in-options) in your Clerk app.
+- **Identifiers, names, and signup dates:** The import copies email addresses, phone numbers, usernames, first and last names, and `created_at`.
+- **Metadata and account state:** Only the CLI export includes them.
+- **Clerk user IDs:** Your Clerk app creates new `user_` IDs. Each user's ID from the Vercel-managed app becomes their `external_id`. If your app's database stores the old IDs, see [foreign keys](/docs/guides/development/migrating/plan-your-migration#foreign-keys).
+
+## What doesn't migrate
+
+- **Backup codes and other account data:** The import omits backup codes, Organizations, sessions, social accounts, passkeys, Web3 wallets, and profile images.
+- **Application settings:** Sign-in options, customization, webhooks, and other settings stay with the Vercel-managed app. Set them up again in your Clerk app.
+- **Social connections:** In the Clerk Dashboard, enable them on the [**SSO connections**](https://dashboard.clerk.com/~/user-authentication/sso-connections) page, with your own OAuth credentials in production. When a user signs in with one, Clerk links it to their imported account by verified email address. If the provider's email differs from the imported account's, Clerk can create a separate account without the migrated data. To link them, the user signs in to the imported account and adds the provider's email in the [`<UserProfile />`](/docs/reference/components/user/user-profile) component. See [users with different email addresses](/docs/guides/configure/auth-strategies/social-connections/account-linking#users-with-different-email-addresses).
+
+<Steps>
+  ## Export your users
+
+  Choose one export. The Clerk Dashboard export keeps passwords and TOTP secrets, but not metadata or account state. The CLI export keeps metadata and account state, but not passwords.
+
+  ### Export from the Clerk Dashboard
+
+  1. On the Clerk integration's page in Vercel, select **Open in Clerk**.
+  1. Switch to the instance with your users, then [export your users from the Clerk Dashboard](/docs/guides/development/migrating/export-from-clerk#export-from-the-clerk-dashboard).
+  1. If **Open in Clerk** signed you in to a separate account, sign back in to the Clerk Dashboard with your own account after you download the CSV.
+
+  ### Export with the Clerk CLI
+
+  Your CLI is linked to your Clerk app, so pass the Secret Key you copied from the Vercel-managed app with `--secret-key`:
+
+  ```sh {{ filename: 'terminal' }}
+  clerk migrate export clerk --secret-key <vercel_managed_secret_key>
+  ```
+
+  The export saves your users as `export.json` in a new run, and prints the run ID and a field coverage table. Your users must reset their password in your Clerk app, so plan how you'll tell them before you switch over.
+
+  ## Import into your Clerk app
+
+  Check the export against your production instance first. A dry run writes nothing.
+
+  > [!IMPORTANT]
+  > Pass `--app` with your Clerk app's ID on every import. Without it, a `CLERK_SECRET_KEY` set in your shell takes priority over your linked project. If it's the Vercel-managed app's key, the import targets the wrong app.
+
+  For a Clerk Dashboard CSV, pass the file and `--source clerk`:
+
+  ```sh {{ filename: 'terminal' }}
+  clerk migrate import <path_to_csv> --source clerk --app <application_id> --instance prod --dry-run
+  ```
+
+  For a CLI export, pass the export run ID:
+
+  ```sh {{ filename: 'terminal' }}
+  clerk migrate import <export_run_id> --app <application_id> --instance prod --dry-run
+  ```
+
+  If the checks reject a user, fix the file or instance, or pass `--allow-partial` to import the users that pass. See [check before you import](/docs/guides/development/migrating/how-the-cli-migrates-users#check-before-you-import).
+
+  After the checks pass, rerun the same command with `--yes` instead of `--dry-run`. Use the import run's ID to check its results or undo it.
+
+  ## Verify the import
+
+  1. Read what the run did. It lists the users that failed or were skipped, and why:
+
+     ```sh {{ filename: 'terminal' }}
+     clerk migrate runs <import_run_id>
+     ```
+
+  1. Confirm the users exist in Clerk:
+
+     ```sh {{ filename: 'terminal' }}
+     clerk users list --app <application_id> --instance prod
+     ```
+
+  1. Sign in as a migrated user on your production instance's [Account Portal](/docs/guides/account-portal/overview), at `https://accounts.<domain>/sign-in`, where `<domain>` is your production instance's domain. It doesn't need a deployment.
+
+  ## Run a final import, then free your domain
+
+  If you created your production instance on the domain you freed, skip this step. Your live site's sign-in stopped when you freed it, so no one has signed up since your export.
+
+  Users who sign up on your live site after your export aren't in it. Right before you free your domain or switch your Vercel project, export and import again. Users from your first import fail the checks because they're already in your instance, so pass `--allow-partial` to create only the new users. Changes to existing users since your first export, such as a new password, don't carry over. To keep the gap small, run the final export and import close together, or schedule a maintenance window. See [export and import considerations](/docs/guides/development/migrating/plan-your-migration#export-and-import-considerations).
+
+  Then, if your domain is attached to the Vercel-managed app, [free your domain](#free-your-domain).
+
+  ## Switch your Vercel project to your Clerk app
+
+  [Device Trust](/docs/guides/protect/device-trust) is on by default for new apps. Users who sign in with a password and haven't set up multi-factor authentication (MFA) also verify with a code or link on each new device. Tell them to expect it.
+
+  While your Vercel project is connected to the Clerk resource, the integration syncs the Vercel-managed app's keys into your project's environment variables, so disconnect the resource before you set your own keys.
+
+  1. If your live site is on your `*.vercel.app` address, add your domain to your Vercel project and send your users there. Production keys only work on your production instance's domain.
+
+  1. If you created your production instance on a subdomain or a separate domain, [change its domain](/docs/guides/development/deployment/changing-domains) to yours. The change generates a new [Publishable Key](!publishable-key). If Vercel manages your domain's DNS, replace the Clerk records Vercel added with the ones your production instance lists on its [**Domains**](https://dashboard.clerk.com/~/domains) page. Sign-in waits for the new DNS records to propagate, which can take up to 48 hours.
+
+  1. From your linked project directory, run the following command with the resource name shown on the Clerk integration's page in Vercel:
+
+     ```sh {{ filename: 'terminal' }}
+     vercel integration resource disconnect <resource_name>
+     ```
+
+     Disconnecting removes the keys the integration added. Run `vercel env ls` to confirm no Clerk keys are left, and hold off on deploying until you've set your own keys in the next steps.
+
+  1. In the Clerk Dashboard, open your production instance's [**API keys**](https://dashboard.clerk.com/~/api-keys) page.
+
+  1. In your Vercel project's environment variable settings, set `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY` to your production instance's keys for the **Production** environment. If your framework reads a different Publishable Key variable, use that name.
+
+  1. Set the same variables to your development instance's keys for the **Preview** and **Development** environments.
+
+  1. Redeploy your production deployment, then sign in as a migrated user. If you exported with the CLI, test the password reset flow and confirm the reset code reaches the user's email address or phone number.
+
+  To develop against your Clerk app, run `vercel env pull` to update your local environment file.
+
+  ## Delete the Vercel-managed app
+
+  > [!WARNING]
+  > When you delete the Clerk resource, you permanently delete the Vercel-managed app and its users, and you can't export them afterward. Keep your export file. Before you delete, check the users `clerk migrate runs` lists as failed or skipped. Import any that aren't already in your instance, or accept that you'll lose them. Don't uninstall the Clerk integration instead. That deletes the Vercel-managed workspace and every app in it.
+
+  After your Clerk app is online and your users can sign in, delete the Clerk resource. On the resource's page in Vercel, select **Delete Authentication product**, or run `vercel integration resource delete <resource_name>`. Vercel bills for the resource until you delete it.
+</Steps>
+
+## Undo the migration
+
+Undo before you delete the Vercel-managed app. After that, an undo removes the only remaining copy of your users, and you'd need your export file to import them again. If you imported more than once, such as the final import before you free your domain, undo each import run. `clerk migrate runs` lists them.
+
+<Include src="./_partials/undo" />
+
+## Next steps
+
+<Include src="./_partials/next-steps" />

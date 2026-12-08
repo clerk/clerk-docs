@@ -5,10 +5,12 @@ import {
   computePassRate,
   escapeQuery,
   evaluateCase,
+  findSettingsDrift,
   normalizeSettingsValue,
   parseArgs,
   urlFromObjectID,
 } from './search-regression'
+import { SEARCH_SETTINGS } from './update-algolia-records'
 
 describe('escapeQuery', () => {
   test('escapes the same operator characters as Search.tsx', () => {
@@ -123,6 +125,34 @@ describe('normalizeSettingsValue', () => {
     expect(normalizeSettingsValue('ranking', ['filters', 'typo'])).toEqual(['filters', 'typo'])
     expect(normalizeSettingsValue('searchableAttributes', ['b', 'a'])).toEqual(['b', 'a'])
     expect(normalizeSettingsValue('distinct', true)).toBe(true)
+  })
+})
+
+describe('findSettingsDrift', () => {
+  test('finds nothing on an index the indexer filled, whatever its undeclared settings are', () => {
+    expect(findSettingsDrift({ ...SEARCH_SETTINGS, hitsPerPage: 20, highlightPreTag: '<em>' })).toEqual([])
+  })
+
+  test('checks every setting the indexer applies', () => {
+    expect(findSettingsDrift({}).map(({ key }) => key)).toEqual(Object.keys(SEARCH_SETTINGS))
+  })
+
+  // A personal index once kept Algolia's defaults for these while production had other values, so
+  // the same golden query passed on one and failed on the other.
+  test('reports plural and typo settings left at the Algolia defaults', () => {
+    const { ignorePlurals, ...withoutPlurals } = SEARCH_SETTINGS
+    expect(findSettingsDrift({ ...withoutPlurals, minWordSizefor1Typo: 4 })).toEqual([
+      { key: 'ignorePlurals', codified: ignorePlurals, live: undefined },
+      { key: 'minWordSizefor1Typo', codified: SEARCH_SETTINGS.minWordSizefor1Typo, live: 4 },
+    ])
+  })
+
+  test('ignores facet order but not ranking order', () => {
+    const attributesForFaceting = [...SEARCH_SETTINGS.attributesForFaceting].reverse()
+    const ranking = [...SEARCH_SETTINGS.ranking].reverse()
+    expect(findSettingsDrift({ ...SEARCH_SETTINGS, attributesForFaceting, ranking }).map(({ key }) => key)).toEqual([
+      'ranking',
+    ])
   })
 })
 

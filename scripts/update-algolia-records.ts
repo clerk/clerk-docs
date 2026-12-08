@@ -18,7 +18,7 @@
 // - Final URLs and frontmatter
 
 import { slugifyWithCounter } from './lib/utils/slugify'
-import { algoliasearch, type SynonymHit } from 'algoliasearch'
+import { algoliasearch, type IndexSettings, type SynonymHit } from 'algoliasearch'
 import 'dotenv/config'
 import { execSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
@@ -102,72 +102,104 @@ const desc = <T extends SearchAttribute>(attribute: T) => `desc(${attribute})` a
 const asc = <T extends SearchAttribute>(attribute: T) => `asc(${attribute})` as const
 
 // ---------------------------------------------------------------------------
-// Codified relevance settings — exported so `search-regression.ts` can assert a live index
-// actually carries them before trusting any query results. Declared and overwritten on every
-// index run (see the setSettings call in main()); dashboard edits revert on the next run.
+// The docs search settings, shared by every index. The indexer applies this whole object to
+// whichever index ALGOLIA_INDEX_NAME names (prod_docs, dev_docs, or a personal test index), and
+// `search-regression.ts` compares a live index against the same object before trusting any query
+// results. To change or add a setting, edit it here: both pick it up.
+//
+// `setSettings` only replaces the keys it is given, so dashboard edits to these keys revert on the
+// next run, and a key removed from this object keeps its last value on every existing index. To go
+// back to an Algolia default, declare the default instead of deleting the key.
+//
+// Only the relevance settings we own belong here, not a full settings snapshot, which would also
+// freeze Algolia's server-managed defaults. Display settings (highlight tags, snippets, retrieved
+// attributes) stay out: the search client sends those with each query.
 // ---------------------------------------------------------------------------
-//
-// Searchable attributes — the search corpus and its attribute-level priority. Order matters: the
-// `attribute` ranking criterion (below) ranks by which attribute matched, in this order, so a
-// heading match (`hierarchy.lvlN`) outranks one only in `content` — the foundation the ranking
-// reorder relies on. Mirrors the DocSearch crawler layout; `unordered(...)` ignores word position
-// within an attribute. If a new searchable field is ever added to records, add it here too.
-//
-// `keywords` shares the lvl1 (page title) tier — title-strength, opt-in per page via frontmatter
-// `search.keywords` (DOCS-11955). The `attribute` criterion scores a record by the highest tier
-// where ANY query word matched, so a page whose title contains one word of a query ("api" in
-// "Frontend API errors") structurally beats a lower-level heading matching all of them ("Enable
-// Native API"); a curated keyword is the only way to give the intended page equal footing. The
-// flip side: a keyword is a title-strength lever, so a badly chosen one hijacks its query — new
-// `search.keywords` go through the regression suite like any relevance change (see AGENTS.md).
-export const SEARCHABLE_ATTRIBUTES = [
-  unordered('hierarchy.lvl0'),
-  sameTier('hierarchy.lvl1', 'keywords'),
-  unordered('hierarchy.lvl2'),
-  unordered('hierarchy.lvl3'),
-  unordered('hierarchy.lvl4'),
-  unordered('hierarchy.lvl5'),
-  unordered('hierarchy.lvl6'),
-  plain('content'),
-]
-//
-// Faceting — `filterOnly` (filter, no facet counts) since these are only ever used to filter,
-// never shown as user-facing facets. Required: facetFilters/optionalFilters on a non-faceted
-// attribute fail or silently no-op.
-//   - `branch`       — facetFilter on the search query + the stale-record cleanup browse
-//   - `record_batch` — facetFilter in the stale-record cleanup browse
-//   - `sdk`          — the active-SDK boost (optionalFilters)
-// `availableSDKs` is deliberately NOT faceted: the client only retrieves it to render per-result
-// SDK icons (Search.tsx `SDKsIcon`), never filters or counts on it, and retrieval is independent
-// of faceting.
-export const ATTRIBUTES_FOR_FACETING = [filterOnly('branch'), filterOnly('record_batch'), filterOnly('sdk')]
-//
-// Ranking: `attribute`/`exact` are moved above `proximity` (vs Algolia's default order) so a
-// query that matches a page's title/heading outranks one that only matches the same words in
-// body content. e.g. for "sign in page" the "Build your own sign-in page" guide and the
-// Quickstart surface above reference pages whose body merely mentions the phrase, while
-// reference-name queries like `auth()` still win on their exact title match. See the design doc.
-export const RANKING = ['typo', 'geo', 'words', 'filters', 'attribute', 'exact', 'proximity', 'custom']
-//
-// Custom ranking — the final tiebreaker (the `custom` criterion above). Matches the weights the
-// indexer actually writes to each record's `weight` object: `pageRank` (frontmatter `search.rank`),
-// `level` (heading depth), `position` (document order). `weight.popularity` is intentionally
-// absent — it's never written to records, so a `desc(weight.popularity)` entry (leftover on some
-// indexes) is dead config that ranks nothing.
-export const CUSTOM_RANKING = [desc('weight.pageRank'), desc('weight.level'), asc('weight.position')]
-//
-// Deduplication — the linchpin of the per-SDK variant model. Each SDK variant of a page emits its
-// own records sharing one `distinct_group` (canonical URL + anchor; see createRecord in
-// generateRecordsFromDoc). Collapsing each group to a single representative makes a page appear
-// once instead of once per SDK, and the `sdk` optionalFilters boost lets the active SDK's variant
-// win that collapse. `attributeForDistinct` is index-level only — it CANNOT be set per query — so
-// it must be codified here; without it Algolia ignores `distinct` entirely and every page returns
-// one result per SDK variant. `distinct: true` defaults dedup on at the index level so it's
-// enforced even if a query omits the flag (the `clerk/clerk` client also passes `distinct: true`,
-// but we don't rely on it). Both must stay in sync with the `distinct_group` field written to
-// each record.
-export const ATTRIBUTE_FOR_DISTINCT = plain('distinct_group')
-export const DISTINCT = true
+export const SEARCH_SETTINGS = {
+  // Searchable attributes — the search corpus and its attribute-level priority. Order matters: the
+  // `attribute` ranking criterion (below) ranks by which attribute matched, in this order, so a
+  // heading match (`hierarchy.lvlN`) outranks one only in `content` — the foundation the ranking
+  // reorder relies on. Mirrors the DocSearch crawler layout; `unordered(...)` ignores word position
+  // within an attribute. If a new searchable field is ever added to records, add it here too.
+  //
+  // `keywords` shares the lvl1 (page title) tier — title-strength, opt-in per page via frontmatter
+  // `search.keywords` (DOCS-11955). The `attribute` criterion scores a record by the highest tier
+  // where ANY query word matched, so a page whose title contains one word of a query ("api" in
+  // "Frontend API errors") structurally beats a lower-level heading matching all of them ("Enable
+  // Native API"); a curated keyword is the only way to give the intended page equal footing. The
+  // flip side: a keyword is a title-strength lever, so a badly chosen one hijacks its query — new
+  // `search.keywords` go through the regression suite like any relevance change (see AGENTS.md).
+  searchableAttributes: [
+    unordered('hierarchy.lvl0'),
+    sameTier('hierarchy.lvl1', 'keywords'),
+    unordered('hierarchy.lvl2'),
+    unordered('hierarchy.lvl3'),
+    unordered('hierarchy.lvl4'),
+    unordered('hierarchy.lvl5'),
+    unordered('hierarchy.lvl6'),
+    plain('content'),
+  ],
+
+  // Faceting — `filterOnly` (filter, no facet counts) since these are only ever used to filter,
+  // never shown as user-facing facets. Required: facetFilters/optionalFilters on a non-faceted
+  // attribute fail or silently no-op.
+  //   - `branch`       — facetFilter on the search query + the stale-record cleanup browse
+  //   - `record_batch` — facetFilter in the stale-record cleanup browse
+  //   - `sdk`          — the active-SDK boost (optionalFilters)
+  // `availableSDKs` is deliberately NOT faceted: the client only retrieves it to render per-result
+  // SDK icons (Search.tsx `SDKsIcon`), never filters or counts on it, and retrieval is independent
+  // of faceting.
+  attributesForFaceting: [filterOnly('branch'), filterOnly('record_batch'), filterOnly('sdk')],
+
+  // Ranking: `attribute`/`exact` are moved above `proximity` (vs Algolia's default order) so a
+  // query that matches a page's title/heading outranks one that only matches the same words in
+  // body content. e.g. for "sign in page" the "Build your own sign-in page" guide and the
+  // Quickstart surface above reference pages whose body merely mentions the phrase, while
+  // reference-name queries like `auth()` still win on their exact title match. See the design doc.
+  ranking: ['typo', 'geo', 'words', 'filters', 'attribute', 'exact', 'proximity', 'custom'],
+
+  // Custom ranking — the final tiebreaker (the `custom` criterion above). Matches the weights the
+  // indexer actually writes to each record's `weight` object: `pageRank` (frontmatter `search.rank`),
+  // `level` (heading depth), `position` (document order). `weight.popularity` is intentionally
+  // absent — it's never written to records, so a `desc(weight.popularity)` entry (leftover on some
+  // indexes) is dead config that ranks nothing.
+  customRanking: [desc('weight.pageRank'), desc('weight.level'), asc('weight.position')],
+
+  // Deduplication — the linchpin of the per-SDK variant model. Each SDK variant of a page emits its
+  // own records sharing one `distinct_group` (canonical URL + anchor; see createRecord in
+  // generateRecordsFromDoc). Collapsing each group to a single representative makes a page appear
+  // once instead of once per SDK, and the `sdk` optionalFilters boost lets the active SDK's variant
+  // win that collapse. `attributeForDistinct` is index-level only — it CANNOT be set per query — so
+  // it must be codified here; without it Algolia ignores `distinct` entirely and every page returns
+  // one result per SDK variant. `distinct: true` defaults dedup on at the index level so it's
+  // enforced even if a query omits the flag (the `clerk/clerk` client also passes `distinct: true`,
+  // but we don't rely on it). Both must stay in sync with the `distinct_group` field written to
+  // each record.
+  attributeForDistinct: plain('distinct_group'),
+  distinct: true,
+
+  // Word matching and typo handling. Each value below was measured against its alternative with
+  // the golden queries, the title audit, and about 950 real production queries.
+  //
+  // `ignorePlurals` treats singular and plural as the same word, so "role" and "session token" find
+  // "Roles and permissions" and "Session tokens". It does not expand synonyms (see the `org` entry
+  // in CURATED_SYNONYMS). A plural match also counts as exact, so "quickstart" is an exact match
+  // for the "Quickstarts" overview. Each SDK quickstart has a `quickstart` keyword to tie with it.
+  ignorePlurals: true,
+  // One typo from 3 letters and two from 7 (Algolia defaults: 4 and 8), but none in numbers, where
+  // a near match is a different value.
+  minWordSizefor1Typo: 3,
+  minWordSizefor2Typos: 7,
+  allowTyposOnNumericTokens: false,
+  // When no record has every word, search again with all words optional. Without this, real
+  // queries with no results go from 5% to 21%.
+  removeWordsIfNoResults: 'allOptional',
+  // Supports "quoted phrases" and -excluded words.
+  advancedSyntax: true,
+  // Index these characters so "<SignIn" finds the component. The search client escapes the same
+  // four characters in queries (`escapeSearchQuery` in clerk/clerk).
+  separatorsToIndex: '()<>',
+} satisfies IndexSettings
 
 const frontmatterSchema = z.object({
   title: z.string().optional(),
@@ -971,9 +1003,9 @@ export const CURATED_SYNONYMS: Record<string, string[]> = {
   rbac: ['RBAC', 'role-based access control'],
   mfa: ['MFA', '2FA', 'multi-factor authentication', 'two-factor authentication'],
   jwks: ['JWKS', 'JSON Web Key Set'],
-  // Plural forms are required: Algolia synonyms are literal (ignorePlurals is off), and the
-  // flagship page is titled "Organizations" — singular-only synonyms leave "org"/"orgs"
-  // matching Backend Organization* reference pages instead (DOCS-11910).
+  // Plural forms are required: Algolia synonyms are literal, even with `ignorePlurals` on, and the
+  // flagship page is titled "Organizations". With singular-only synonyms, "org" ranks the Backend
+  // Organization* reference pages first and "orgs" ranks upgrade guides first (DOCS-11910).
   org: ['org', 'orgs', 'organization', 'organizations'],
   'multi-tenant': ['multi-tenant', 'multitenant', 'multi-tenancy', 'multitenancy'],
 }
@@ -1222,22 +1254,14 @@ async function main() {
 
   const algolia = algoliasearch(ALGOLIA_APP_ID, ALGOLIA_API_KEY)
 
-  // Search settings the docs search depends on, codified here (not the dashboard) so every
-  // index — prod, dev, and one-off test indexes — stays consistent and human-proof. These are the
-  // source of truth: we overwrite them on every run, so any dashboard edit is reverted on the next
-  // index run. `setSettings` is a top-level partial merge — it only replaces the keys passed below
-  // and leaves everything else (typo tolerance, pagination, highlighting, etc.) untouched. We
-  // declare the relevance settings we deliberately own — never a full settings snapshot, which
-  // would also freeze Algolia's server-managed defaults.
+  // Apply the shared settings (SEARCH_SETTINGS, above) to whichever index this run targets, so a
+  // personal test index gets the same ones as production.
   //
   // Scope: records (above) are branch-scoped — tagged `branch:` and filtered by the client, so many
   // branches share one index without colliding. Settings + synonyms (below) are index-WIDE; Algolia
   // has no per-branch settings, so a run from any branch re-applies them to every branch's records in
   // that index. Fine for these canonical codified values; to try *different* settings in isolation,
   // point ALGOLIA_INDEX_NAME at a personal throwaway index (we don't spin up one per branch).
-  //
-  // The settings themselves are codified at module scope (SEARCHABLE_ATTRIBUTES and friends,
-  // above) so the regression suite shares them.
   //
   // Settings deliberately do NOT forward to replicas, though synonyms (below) do. Synonyms should
   // always be identical across replicas; settings bundle ranking/customRanking, which a standard
@@ -1246,14 +1270,7 @@ async function main() {
   console.log(`Applying search settings to ${ALGOLIA_INDEX_NAME}`)
   await algolia.setSettings({
     indexName: ALGOLIA_INDEX_NAME,
-    indexSettings: {
-      searchableAttributes: SEARCHABLE_ATTRIBUTES,
-      attributesForFaceting: ATTRIBUTES_FOR_FACETING,
-      ranking: RANKING,
-      customRanking: CUSTOM_RANKING,
-      attributeForDistinct: ATTRIBUTE_FOR_DISTINCT,
-      distinct: DISTINCT,
-    },
+    indexSettings: SEARCH_SETTINGS,
   })
 
   // Synonyms (codified, enforced — replaceExistingSynonyms) — see readSynonyms above.

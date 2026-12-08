@@ -27,14 +27,7 @@
 import { algoliasearch } from 'algoliasearch'
 import 'dotenv/config'
 import { REGRESSION_CASES, type RegressionCase } from './search-regression-queries'
-import {
-  ATTRIBUTE_FOR_DISTINCT,
-  ATTRIBUTES_FOR_FACETING,
-  CUSTOM_RANKING,
-  DISTINCT,
-  RANKING,
-  SEARCHABLE_ATTRIBUTES,
-} from './update-algolia-records'
+import { SEARCH_SETTINGS } from './update-algolia-records'
 
 // --- pure helpers (unit-tested in search-regression.test.ts) ---
 
@@ -97,6 +90,16 @@ export const parseArgs = (argv: string[], env: Record<string, string | undefined
 export const normalizeSettingsValue = (key: string, value: unknown): unknown =>
   key === 'attributesForFaceting' && Array.isArray(value) ? [...value].sort() : value
 
+// Every setting in SEARCH_SETTINGS whose live value differs. It walks the same object the indexer
+// applies, so a setting added there is checked here without a second list to update.
+export const findSettingsDrift = (live: Record<string, unknown>) =>
+  Object.entries(SEARCH_SETTINGS)
+    .map(([key, codified]) => ({ key, codified, live: live[key] }))
+    .filter(
+      ({ key, codified, live }) =>
+        JSON.stringify(normalizeSettingsValue(key, live)) !== JSON.stringify(normalizeSettingsValue(key, codified)),
+    )
+
 // The audit's pass rate — split out so the divide-by-zero contract is testable: an empty corpus
 // is a broken run (wrong index/branch, or a record-schema drift emptied the lvl1 scan), never a
 // pass. 0/0 would yield NaN, which every gate comparison treats as passing.
@@ -121,26 +124,11 @@ async function main() {
   // propagating after a setSettings) are meaningless — fail loudly instead of lying.
   if (!args.skipSettingsCheck) {
     try {
-      const live = await client.getSettings({ indexName: args.index })
-      const expected: Record<string, unknown> = {
-        searchableAttributes: SEARCHABLE_ATTRIBUTES,
-        attributesForFaceting: ATTRIBUTES_FOR_FACETING,
-        ranking: RANKING,
-        customRanking: CUSTOM_RANKING,
-        attributeForDistinct: ATTRIBUTE_FOR_DISTINCT,
-        distinct: DISTINCT,
-      }
-      const drift = Object.entries(expected).filter(
-        ([key, value]) =>
-          JSON.stringify(normalizeSettingsValue(key, live[key as keyof typeof live])) !==
-          JSON.stringify(normalizeSettingsValue(key, value)),
-      )
+      const drift = findSettingsDrift({ ...(await client.getSettings({ indexName: args.index })) })
       if (drift.length > 0) {
         console.error(`✗ Index settings on ${args.index} do not match the codified settings:`)
-        for (const [key, value] of drift) {
-          console.error(
-            `  ${key}:\n    codified: ${JSON.stringify(value)}\n    live:     ${JSON.stringify(live[key as keyof typeof live])}`,
-          )
+        for (const { key, codified, live } of drift) {
+          console.error(`  ${key}:\n    codified: ${JSON.stringify(codified)}\n    live:     ${JSON.stringify(live)}`)
         }
         console.error('\nRe-run the indexer against this index (or pass --skip-settings-check if intentional).')
         process.exit(1)

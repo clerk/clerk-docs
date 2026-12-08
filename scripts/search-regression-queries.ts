@@ -5,6 +5,8 @@
 // assert "one of these URLs appears in the top N", never an exact ordering or a section anchor —
 // ordinary content changes reshuffle sections, and a suite that cries wolf gets deleted.
 
+import { VALID_SDKS } from './lib/schemas'
+
 export type RegressionCase = {
   // What the user types. `()<>` are escaped the same way Search.tsx escapes them.
   query: string
@@ -86,13 +88,13 @@ export const REGRESSION_CASES: RegressionCase[] = [
     topN: 3,
     source: 'clerk/clerk#2661 + clerk/clerk#2979 (no-regression guard)',
   },
-  {
+  ...VALID_SDKS.map((sdk) => ({
     query: 'quickstart',
-    boost: 'expo',
-    urls: ['/docs/expo/getting-started/quickstart'],
-    topN: 3,
-    source: 'clerk/clerk#2979 verification',
-  },
+    boost: sdk,
+    urls: [`/docs/${sdk}/getting-started/quickstart`],
+    topN: 3 as const,
+    source: 'clerk/clerk#2979 verification (expo) + clerk/clerk#4027 (every SDK)',
+  })),
 
   // --- Ranking reorder: title/heading matches beat body-content matches (clerk/clerk#2661) ---
   {

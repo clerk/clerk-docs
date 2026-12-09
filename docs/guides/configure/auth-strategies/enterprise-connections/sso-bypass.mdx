@@ -23,7 +23,9 @@ You can only add users to the allowlist if they have a verified email address on
 
 If multiple enterprise connections serve the same domain, a user can bypass SSO if they're on the allowlist for any of those connections. Because the bypass isn't tied to a specific connection, the user doesn't need to choose one.
 
-Clerk automatically removes an allowlist entry when you delete the user or the enterprise connection. If you deactivate a connection, users on that connection's allowlist can't bypass SSO until you reactivate it.
+Clerk automatically removes an allowlist entry when you delete the user or the enterprise connection. It doesn't remove the entry when the user leaves an Organization.
+
+If you deactivate a connection, its allowlist stops applying until you reactivate it. If no other active connection serves the domain, users on that domain are no longer required to use SSO and can sign in with your app's other sign-in options.
 
 ## Manage the allowlist
 
@@ -58,7 +60,7 @@ Members with this Permission can:
 - Search the allowlist and remove members.
 
 > [!IMPORTANT]
-> In `<OrganizationProfile />`, members with this Permission can manage bypass access only for their Organization's members and enterprise connections.
+> In `<OrganizationProfile />`, members with this Permission can manage bypass access only for their Organization's members and enterprise connections. Removing a user here takes them off the allowlist of that Organization's connections only. If another connection on the instance also has them on its allowlist, they can still bypass SSO.
 
 To build your own allowlist UI, use the [`ssoBypassAllowlist`](/docs/reference/objects/organization#properties) property of the `Organization` object. It requires the same Permission. See [`SSOBypassAllowlistResource`](/docs/reference/types/sso-bypass-allowlist-resource) for its methods.
 
@@ -77,13 +79,15 @@ When a user on the allowlist enters their email address in the [`<SignIn />`](/d
 After the user selects the link, Clerk explains that their organization requires SSO and that it will log a successful bypass sign-in. Clerk then sends a one-time code to their email address. Once they enter it, Clerk continues the sign-in as usual: [second factor verification](!second-factor-verification), then any [session tasks](/docs/guides/configure/session-tasks).
 
 > [!NOTE]
-> The bypass only supports email verification codes. Password, email link, and passkey sign-ins are still blocked for users on a domain served by an enterprise connection.
+> The bypass only supports email verification codes. Password and email link sign-ins are still blocked for users on a domain served by an enterprise connection. Passkey sign-ins are also blocked unless the connection [allows additional identifiers](/docs/guides/configure/auth-strategies/enterprise-connections/overview#can-i-use-multiple-identifiers-or-authentication-methods-with-enterprise-connections).
 
 ### Multi-factor authentication (MFA)
 
-When a user signs in through SSO, Clerk skips its own [required MFA](/docs/guides/configure/auth-strategies/sign-up-sign-in-options#multi-factor-authentication) enrollment, because the IdP is expected to handle MFA. A bypass sign-in never reaches the IdP, so Clerk's MFA requirements apply in full, including enrollment if the user hasn't set up MFA yet.
+A bypass sign-in follows the same MFA rules as any other email verification code sign-in. If the user has set up MFA, Clerk asks for their [second factor](!second-factor) after the email code. If you [require MFA](/docs/guides/configure/auth-strategies/sign-up-sign-in-options#multi-factor-authentication) and the user hasn't set it up, they must enroll before their session becomes active.
 
-Clerk allows a bypass user to add a phone number for SMS MFA enrollment, even if the connection has disabled additional identifiers. This way, a user isn't stuck in enrollment when SMS is the only [second factor](!second-factor) available.
+A bypass sign-in can be the first time an SSO user is asked to enroll. After an SSO sign-in, Clerk skips required MFA enrollment when **SMS verification code** is the only strategy the user could enroll in and the connection doesn't [allow additional identifiers](/docs/guides/configure/auth-strategies/enterprise-connections/overview#can-i-use-multiple-identifiers-or-authentication-methods-with-enterprise-connections). A bypass sign-in doesn't get that exception.
+
+After signing in with a bypass code, users can add a phone number to set up SMS MFA, even if their connection doesn't allow additional identifiers. For SAML and OIDC connections, this doesn't apply if phone number is also a sign-in identifier for your app. In that case, enable the **Authenticator application** strategy so the user has a second factor they can set up. Users with only EASIE connections can still add a phone number for MFA, even if phone number is a sign-in identifier.
 
 ## Build a custom flow
 
@@ -110,7 +114,7 @@ Make the bypass a secondary option rather than the default, and tell the user th
 
 ## Audit bypass sign-ins
 
-Clerk records a `sign_in.sso_bypass.succeeded` event in your [Application logs](/docs/guides/dashboard/logs/application-logs) for every successful bypass sign-in. The event includes the user, the email address they signed in with, and the connections and Organizations whose allowlist granted access. Clerk doesn't record failed attempts or send an email or webhook when someone bypasses SSO.
+Clerk records a `sign_in.sso_bypass.succeeded` event in your [Application logs](/docs/guides/dashboard/logs/application-logs) for every successful bypass sign-in. The event includes the user, the email address they signed in with, and the connections and Organizations whose allowlist granted access. Clerk doesn't send an email or webhook when someone bypasses SSO. A failed attempt, such as an incorrect code, has no bypass-specific event. It appears as a regular `sign_in.attempt_first_factor.failed` event.
 
 In the Clerk Dashboard, navigate to the [**SSO connections**](https://dashboard.clerk.com/~/user-authentication/sso-connections/enterprise) page. Select the connection, open the menu on the user's row in the **SSO bypass** section, and select **View usage** to see their bypass sign-ins.
 
@@ -118,5 +122,5 @@ In the Clerk Dashboard, navigate to the [**SSO connections**](https://dashboard.
 
 - **Keep the allowlist short.** Every entry is a way into your app that doesn't go through your IdP. Add the people who can repair the connection, not everyone who might want access during an outage.
 - **Email may go down with SSO.** Many organizations use the same vendor for identity and email, such as Microsoft or Google. An outage at that vendor can take down both, so the bypass mostly helps when a single connection is misconfigured.
-- **Require MFA.** A bypass sign-in only proves access to an inbox. [Requiring MFA](/docs/guides/configure/auth-strategies/sign-up-sign-in-options#multi-factor-authentication) adds a second factor that doesn't depend on the IdP.
+- **Require MFA.** A bypass sign-in only proves access to an inbox. [Requiring MFA](/docs/guides/configure/auth-strategies/sign-up-sign-in-options#multi-factor-authentication) adds a second factor that doesn't depend on the IdP. This only protects users who have already set up MFA, because a user who hasn't is asked to enroll during the bypass sign-in. Have allowlisted users set up MFA before they need the bypass.
 - **The sign-in response shows whether an address is on the allowlist.** `ssoBypassFirstFactors` is only populated for allowlisted addresses, so anyone who starts a sign-in with an address can tell whether it's on the allowlist.

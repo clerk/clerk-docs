@@ -5,7 +5,7 @@ description: Move your WorkOS User Management users into Clerk with the Clerk CL
 
 The [Clerk CLI](/docs/cli) exports your users from the WorkOS User Management API with `clerk migrate export workos`, then creates them in Clerk with `clerk migrate import`.
 
-WorkOS doesn't export password hashes and returns time-based one-time password (TOTP) secrets only at enrollment. Users who signed in with a password must reset it in Clerk or use single sign-on (SSO) or a social connection.
+The WorkOS API doesn't return password hashes, and returns time-based one-time password (TOTP) secrets only at enrollment. To keep passwords, [request a password hash export from WorkOS support](#password-hashes-from-workos-support).
 
 ## Migrate with an AI agent
 
@@ -24,8 +24,27 @@ The export authenticates with your WorkOS secret API key, the one starting with 
 
 WorkOS is API-only, so there's no database connection to set up. If your app mirrors WorkOS users into its own database through webhooks, that copy holds no credentials either. The export reads from the User Management API directly.
 
+### Password hashes from WorkOS support
+
+To keep your users' passwords, request a password hash export from WorkOS. Email WorkOS support at `support@workos.com`, say you're migrating a live app off WorkOS, name the environment whose users you're migrating, and give a secure email address for the delivery. WorkOS may limit how many exports it sends. Count on one, unless WorkOS support confirms you can get a separate export for a rehearsal. See WorkOS's [export guide](https://workos.com/docs/migrate/export-from-workos).
+
+The CSV is a snapshot, so request it as close to your cutover as you can. Ask WorkOS how long delivery takes before you set a date. Rehearse with that same CSV: export with it and import into a development instance before you import into production.
+
+Before you request the CSV, hide WorkOS's [`<UserSecurity />` widget](https://workos.com/docs/widgets/user-security) if your app uses it, because your app can't track the password changes users make there. Pages already open keep the widget until its token expires, so stop creating [widget tokens](https://workos.com/docs/widgets/tokens) and wait an hour for the last ones to expire. If you pass the widget AuthKit access tokens instead, open pages keep refreshing them, so also [revoke your users' WorkOS sessions](https://workos.com/docs/reference/authkit/session#revoke-session), which signs them out, and wait out your [access token duration](https://workos.com/docs/authkit/sessions#configuring-sessions). Keep the widget hidden until you switch.
+
+Before your final export, delete the CSV rows for users who changed their password after the CSV was created, so they reset it in Clerk. Otherwise the old password still works, even if they changed it because it leaked. WorkOS's [`password_reset.succeeded` event](https://workos.com/docs/events#password-reset) shows who reset theirs. WorkOS documents no event for changes made while signed in, so track those in your app.
+
+Also delete the rows for email addresses that moved to another user. The export matches by email, so the new owner would get the earlier user's password.
+
+Import your users and switch your app to Clerk right after that export. A password changed in between still arrives as the old one.
+
+Import before anyone signs up or signs in to your production instance, your team included, and before any directory starts syncing to it. The import [rejects users who already exist](/docs/guides/development/migrating/how-the-cli-migrates-users#check-before-you-import), so a user created first misses their WorkOS ID, metadata, and password hash.
+
+WorkOS sends a CSV with the columns `email`, `password_hash`, `first_name`, and `last_name`. Users who sign in only with single sign-on (SSO), a social connection, or Magic Auth have no hash.
+
 ## What migrates
 
+- **Passwords:** With the CSV from WorkOS support, users keep their WorkOS password when Clerk can verify their hash format. See [password hash formats](#password-hash-formats).
 - **Unverified emails:** They stay unverified by default. WorkOS's `email_verified` decides where an address lands. Clerk creates primary identifiers as verified, so the import keeps an address WorkOS never confirmed off the primary fields and attaches it as unverified. The checks reject a user whose only email is unverified when your instance requires an email. To reserve those unverified addresses instead, see [unverified emails and phones](/docs/guides/development/migrating/how-the-cli-migrates-users#unverified-emails-and-phones).
 - **Names:** `first_name` and `last_name` become the Clerk user's first and last name.
 - **Metadata:** WorkOS `metadata` becomes `privateMetadata`, which only your backend can read or write. If your app exposed metadata keys through a WorkOS JWT template, move those keys to `publicMetadata` after the import.
@@ -35,19 +54,24 @@ WorkOS is API-only, so there's no database connection to set up. If your app mir
 
 ## What doesn't migrate
 
-- **Passwords and TOTP secrets:** Plan how you'll tell users about the password reset before you switch over.
+- **Passwords without a usable hash:** Users who signed in with a password must reset it or sign in another way if they're missing from the CSV, or if Clerk can't verify their hash. Without the CSV, that's all of them. Plan how you'll tell them before you switch over.
+- **TOTP secrets:** Users who signed in with an authenticator app have to enroll again.
 - **Organizations, SSO connections, sessions, and profile pictures:** The import omits these. WorkOS has no phone numbers or usernames on users, so there's nothing to import for those.
 
 <Steps>
   ## Export your users from WorkOS
 
-  Run the export, and enter your WorkOS secret key when the CLI asks:
+  Run the export with the CSV from WorkOS support, and enter your WorkOS secret key when the CLI asks. Without the CSV, leave out `--password-hashes`, and your users are imported without a password:
 
   ```sh {{ filename: 'terminal' }}
-  clerk migrate export workos
+  clerk migrate export workos --password-hashes ./workos-password-hashes.csv
   ```
 
+  `--password-hashes` needs Clerk CLI 4.7.0 or later. To update an existing install, run `clerk update`.
+
   Without `--api-key`, the CLI reads `WORKOS_API_KEY`, then prompts for it. The prompt masks what you type, and a value entered at a prompt stays out of your shell history. If WorkOS rejects the key, an interactive run asks again. With `--yes`, `--json`, in an agent run, or without a terminal, the export doesn't prompt, and fails if the key is missing or rejected.
+
+  The export matches each CSV row to a WorkOS user by email, ignoring case, and warns about emails that match no user. The CSV has no user IDs, so it has to come from the same WorkOS environment as your API key. Keep the CSV and `export.json` out of source control: both hold password hashes.
 
   The export saves your users as `export.json` in a new run, and prints the run ID and a field coverage table:
 
@@ -57,17 +81,31 @@ WorkOS is API-only, so there's no database connection to set up. If your app mir
     ! 300/412 have a first name
     ! 288/412 have a last name
     ! 57/412 have metadata
-    ✗ 0/412 have a password (WorkOS returns none)
+    ! 341/412 have a password hash
   ```
+
+  The password row counts only the hashes Clerk can verify. If any users have a hash in another format, the export warns you how many.
 
   Pass `-o <path>` to write the file somewhere else. The path has to end in `.json`.
 
+  ### Password hash formats
+
+  Passwords set in WorkOS, at signup or reset, use bcrypt, so those users keep their password. The import detects the hasher per user:
+
+  | WorkOS hash prefix | Imported as |
+  | - | - |
+  | `$2a$`, `$2b$`, or `$2y$`, with a cost of 4 to 15 | `bcrypt` |
+  | `$argon2id$` or `$argon2i$`, with up to 1 GiB of memory, 20 passes, and 16 lanes | `argon2id` or `argon2i` |
+  | `$pbkdf2$` with SHA-256, a 32-byte key, and up to 2,000,000 iterations | `pbkdf2_sha256` |
+  | `$pbkdf2$` with SHA-512, up to 420,000 iterations, a 1 to 1,024-byte salt, and a 16 to 1,024-byte key | `pbkdf2_sha512_hex` |
+  | Anything else, such as a hash outside the limits above, `$scrypt$`, `$argon2d$`, `$firebase-scrypt$`, or the `$bcrypt-pbkdf2-*$` and `$bcrypt-ssha*$` hashes WorkOS creates when it imports users from another system | The import omits the hash, and the checks count these users. They lose their WorkOS password, and the checks decide whether they import without one: see [Import your users into Clerk](#import-your-users-into-clerk). |
+
   ### Record which OAuth providers your users have
 
-  To see which social providers your users sign in with, add `--with-identities`:
+  To see which social providers your users sign in with, add `--with-identities` to your export. If you're using the password hash CSV, pass both flags in the same command:
 
   ```sh {{ filename: 'terminal' }}
-  clerk migrate export workos --with-identities
+  clerk migrate export workos --password-hashes ./workos-password-hashes.csv --with-identities
   ```
 
   The export omits identities by default. WorkOS has no bulk identities endpoint, so `--with-identities` adds one request per user. For 1,000 users, that's about 1,010 requests instead of 10.
@@ -91,7 +129,7 @@ WorkOS is API-only, so there's no database connection to set up. If your app mir
 
   ## Import your users into Clerk
 
-  Your WorkOS users have no password to bring. If your Clerk instance requires one, the checks warn that these users will be created without a password and have to sign in another way, such as a code or a social connection. They also print the `clerk config patch` command that makes password optional. If password is your instance's only sign-in method, the checks reject these users instead: enable a code, link, social, or SSO sign-in method first.
+  Users without a usable password hash have no password to bring. If your Clerk instance requires one, the checks warn that these users will be created without a password and have to sign in another way, such as a code or a social connection. They also print the `clerk config patch` command that makes password optional. If password is your instance's only sign-in method, the checks reject these users instead: enable a code, link, social, or SSO sign-in method first.
 
   <Include src="./_partials/import" />
 
@@ -109,7 +147,7 @@ WorkOS is API-only, so there's no database connection to set up. If your app mir
      clerk users list
      ```
 
-  1. Sign in as a migrated user through a password reset or an enabled SSO or social connection. If you use a password reset, confirm the email reaches the imported address.
+  1. Sign in as a migrated user with their WorkOS password if you passed `--password-hashes`, or through a password reset or an enabled SSO or social connection. If you use a password reset, confirm the email reaches the imported address.
 </Steps>
 
 ## Undo the migration

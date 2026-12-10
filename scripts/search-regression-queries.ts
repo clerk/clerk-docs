@@ -5,6 +5,7 @@
 // assert "one of these URLs appears in the top N", never an exact ordering or a section anchor —
 // ordinary content changes reshuffle sections, and a suite that cries wolf gets deleted.
 
+import { INSTALL_INTENT_QUERIES } from './install-intent-rules'
 import { VALID_SDKS } from './lib/schemas'
 
 export type RegressionCase = {
@@ -348,5 +349,38 @@ export const REGRESSION_CASES: RegressionCase[] = [
     urls: ['/docs/guides/configure/auth-strategies/oauth/client-id-metadata-documents'],
     topN: 3,
     source: 'clerk/clerk#2935',
+  },
+
+  // --- Clerk setup intent (DOCS-12284) ---
+  {
+    query: 'Clerk plugin',
+    boost: 'nextjs',
+    urls: ['/docs/guides/ai/plugin'],
+    topN: 1,
+    source: 'DOCS-12284 (plugin guide title)',
+  },
+  {
+    query: 'Clerk Skills',
+    boost: 'nextjs',
+    urls: ['/docs/guides/ai/skills'],
+    topN: 1,
+    source: 'DOCS-12284 (Skills guide title)',
+  },
+  // Derive a case for every pinned result, so adding a rule also adds its golden queries.
+  ...INSTALL_INTENT_QUERIES.flatMap(({ query, results }) =>
+    results.map(({ url }, position) => ({
+      query,
+      boost: 'nextjs',
+      urls: [url],
+      topN: position === 0 ? (1 as const) : (3 as const),
+      source: 'DOCS-12284',
+    })),
+  ),
+  {
+    query: 'install',
+    boost: 'ios',
+    urls: ['/docs/ios/reference/native-mobile/installation'],
+    topN: 1,
+    source: 'DOCS-12284 (unmodified broad install query)',
   },
 ]

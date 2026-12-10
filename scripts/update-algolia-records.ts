@@ -34,6 +34,7 @@ import { visit as mdastVisit } from 'unist-util-visit'
 import yaml from 'yaml'
 import { z } from 'zod'
 import { VALID_SDKS } from './lib/schemas'
+import { installIntentRules } from './install-intent-rules'
 
 type RecordType = 'lvl0' | 'lvl1' | 'lvl2' | 'lvl3' | 'lvl4' | 'lvl5' | 'lvl6' | 'content' | 'property'
 
@@ -1258,10 +1259,11 @@ async function main() {
   // personal test index gets the same ones as production.
   //
   // Scope: records (above) are branch-scoped — tagged `branch:` and filtered by the client, so many
-  // branches share one index without colliding. Settings + synonyms (below) are index-WIDE; Algolia
-  // has no per-branch settings, so a run from any branch re-applies them to every branch's records in
-  // that index. Fine for these canonical codified values; to try *different* settings in isolation,
-  // point ALGOLIA_INDEX_NAME at a personal throwaway index (we don't spin up one per branch).
+  // branches share one index without colliding. Settings, synonyms, and rules (below) are
+  // index-wide; Algolia has no per-branch settings, so a run from any branch re-applies them to
+  // every branch's records in that index. Fine for these canonical codified values; to try
+  // *different* settings in isolation, point ALGOLIA_INDEX_NAME at a personal throwaway index
+  // (we don't spin up one per branch).
   //
   // Settings deliberately do NOT forward to replicas, though synonyms (below) do. Synonyms should
   // always be identical across replicas; settings bundle ranking/customRanking, which a standard
@@ -1281,6 +1283,16 @@ async function main() {
     synonymHit: synonyms,
     forwardToReplicas: true,
     replaceExistingSynonyms: true,
+  })
+
+  // Rules are codified and enforced like synonyms: remove stale rules when a query is renamed or
+  // dropped. The exact setup queries apply to every Docs search surface.
+  const rules = installIntentRules()
+  console.log(`Setting ${rules.length} search rules on ${ALGOLIA_INDEX_NAME}`)
+  await algolia.saveRules({
+    indexName: ALGOLIA_INDEX_NAME,
+    rules,
+    clearExistingRules: true,
   })
 
   // Push to Algolia

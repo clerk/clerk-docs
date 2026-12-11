@@ -78,6 +78,86 @@ To add additional OAuth scopes, when you [enable a new social connection](#enabl
 
 Clerk's shared development credentials don't support additional scopes. If you request them while a provider uses shared credentials, such as when a user connects or reauthorizes an account, Clerk returns an `oauth_additional_scopes_not_supported_for_shared_credentials` error.
 
+## Control email sync and allowed domains
+
+By default, when a user signs in or signs up with a social provider, Clerk accepts an email address from any domain, adds it to the user, and can [link the sign-in to an existing account](/docs/guides/configure/auth-strategies/social-connections/account-linking) that owns that verified email. If you enable a built-in or custom social provider you trust less than your primary providers, or one meant only for accounts on specific domains, you can restrict its email behavior per provider.
+
+Both settings apply to built-in and [custom social connections](/docs/guides/configure/auth-strategies/social-connections/custom-provider) across browser OAuth flows, Google One Tap, and native sign-in flows. They are mutually exclusive on a given provider: you can either set **Email sync** to **Never** (so the provider's email is ignored) or configure **Allowed email domains** (so only emails from those domains are accepted and synced), not both.
+
+Enterprise SSO flows ignore both settings. Custom providers backing an enterprise connection can't configure either setting. Built-in providers backing an enterprise connection can't change **Email sync**, and you can't create an enterprise connection on a built-in provider whose **Email sync** is set to **Never**.
+
+### Email sync
+
+**Email sync** controls whether Clerk copies the provider's email address onto the user and uses it for automatic account linking.
+
+- **Add to the user** (default): Clerk adds the provider's email the first time the provider returns one. A verified email can also link the sign-in to an existing user with that email.
+- **Never**: The provider's email stays on the external account only. Clerk never adds it to the user and never uses it to match or link an existing user.
+
+When **Email sync** is set to **Never**:
+
+- If your instance requires an email address, Clerk prompts new users who sign up through the provider to enter one.
+- In [**Waitlist**](/docs/guides/secure/restricting-access#waitlist) mode, a pending invitation for the provider's email doesn't admit the user, because that email isn't added to the user.
+- Instance email restrictions ([allowlist](/docs/guides/secure/restricting-access#allowlist), [blocklist](/docs/guides/secure/restricting-access#blocklist), [disposable email blocking](/docs/guides/protect/protections/block-disposable-email-addresses), and [email subaddress blocking](/docs/guides/protect/protections/block-email-subaddresses)) and per-provider email subaddress blocking don't apply to the email the provider returns. If your instance prompts new users to enter an email address during sign-up, those restrictions apply to the email the user enters.
+- If the provider email's domain has an active [enterprise connection](/docs/guides/configure/auth-strategies/enterprise-connections/overview), Clerk doesn't redirect the user to that connection. The user continues through the social provider instead.
+- Existing users don't change. Accounts already linked through the provider stay linked, and email addresses it already added stay on the user.
+- Switching a provider back to **Add to the user** doesn't retroactively add the email from accounts linked while **Never** was active. If another user owns that provider email, reauthorizing that account fails with `oauth_identification_claimed`.
+- **Never** is unavailable while [**Allowed email domains**](#allowed-email-domains) are configured on the provider. Remove the domains first to select **Never**.
+
+If you set `connect_only` on a custom provider through the [Platform API](/docs/reference/platform-api){{ target: '_blank' }}, **Email sync** is locked to **Never** and **Allowed email domains** is unavailable. Turning off **Enable for sign-up and sign-in** doesn't lock it.
+
+To configure **Email sync**:
+
+1. In the Clerk Dashboard, navigate to the [**SSO connections**](https://dashboard.clerk.com/~/user-authentication/sso-connections) page and select the social connection.
+1. Under **Email sync**, select **Add to the user** or **Never**.
+1. Select **Save**.
+
+To configure **Email sync** through the Platform API or the Clerk CLI, set `attribute_sync`. Send `{}` or `null` to reset it to the default.
+
+The following example sets **Email sync** to **Never** for a built-in provider:
+
+```sh {{ filename: 'terminal' }}
+npx clerk@latest config patch --json '{"connection_oauth_<provider>":{"attribute_sync":{"email_address":"never"}}}'
+```
+
+For a custom provider, nest the setting under the provider's slug in `connections_oauth_custom`:
+
+```sh {{ filename: 'terminal' }}
+npx clerk@latest config patch --json '{"connections_oauth_custom":{"<slug>":{"attribute_sync":{"email_address":"never"}}}}'
+```
+
+### Allowed email domains
+
+<Include src="_partials/feature-not-free-callout" />
+
+**Allowed email domains** restricts a social provider so it can only sign in, sign up, connect, or reauthorize accounts whose email address from that provider is at one of the listed domains.
+
+- Leave the list empty (default) to allow any domain. You can add up to 10 domains per provider.
+- Matching is exact and case-insensitive. Subdomains and wildcards aren't matched: allowing `example.com` doesn't allow `sub.example.com`.
+- Clerk rejects a provider response with no email address.
+- The restriction also applies to users who already linked the provider. Rejected attempts fail with `oauth_email_domain_not_allowed`.
+- **Allowed email domains** can't be used while [**Email sync**](#email-sync) is set to **Never** (including on `connect_only` custom providers), because the provider's email is ignored.
+- Downgrading to a plan that doesn't include the allowlist feature clears every provider's **Allowed email domains** list.
+
+To configure **Allowed email domains**:
+
+1. In the Clerk Dashboard, navigate to the [**SSO connections**](https://dashboard.clerk.com/~/user-authentication/sso-connections) page and select the social connection.
+1. Under **Allowed email domains**, enter a domain in **Domain** and select **Add**. Repeat for any additional domains.
+1. Select **Save**.
+
+To configure **Allowed email domains** through the [Platform API](/docs/reference/platform-api){{ target: '_blank' }} or the Clerk CLI, set `allowed_email_domains`. The value you send replaces the list. Send `[]` to clear it, not `null`, which returns an error.
+
+The following example restricts a built-in provider to `example.com`:
+
+```sh {{ filename: 'terminal' }}
+npx clerk@latest config patch --json '{"connection_oauth_<provider>":{"allowed_email_domains":["example.com"]}}'
+```
+
+For a custom provider, nest the setting under the provider's slug in `connections_oauth_custom`:
+
+```sh {{ filename: 'terminal' }}
+npx clerk@latest config patch --json '{"connections_oauth_custom":{"<slug>":{"allowed_email_domains":["example.com"]}}}'
+```
+
 <If notSdk={["ios", "android", "expressjs", "fastify", "go", "ruby"]}>
   ## Request additional OAuth scopes after sign-up
 

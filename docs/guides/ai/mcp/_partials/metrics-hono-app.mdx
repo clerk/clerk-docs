@@ -1,0 +1,48 @@
+```ts {{ mark: [2, 3, 10, 15, 20, 39, 44] }}
+import {
+  clerkInstrumentHandler,
+  clerkInstrumentServer,
+  isClerkAuthInfo,
+  type McpAuthOptions,
+  protectedResourceMetadataHandler,
+} from '@clerk/mcp-tools/hono'
+import { createMcpHandler, McpServer } from '@modelcontextprotocol/server'
+import { Hono } from 'hono'
+import { cors } from 'hono/cors'
+
+const mcpAuthOptions = {
+  resourceUrl: 'https://mcp.example.com/mcp',
+  requiredScopes: ['profile'],
+  reporting: true,
+} satisfies McpAuthOptions
+
+function createServer() {
+  const server = new McpServer({ name: 'profile-server', version: '1.0.0' })
+  clerkInstrumentServer(server)
+
+  server.registerTool(
+    'whoami',
+    { description: 'Gets the ID of the Clerk user who authorized this request' },
+    async (ctx) => {
+      const authInfo = ctx.http?.authInfo
+      if (!isClerkAuthInfo(authInfo)) {
+        return { content: [{ type: 'text', text: 'Not signed in with Clerk.' }], isError: true }
+      }
+      // `authInfo.token` is the bearer token, so return only the user ID
+      return { content: [{ type: 'text', text: authInfo.extra.userId }] }
+    },
+  )
+  return server
+}
+
+const app = new Hono()
+// Browser-based MCP clients can read the challenge only if it's exposed
+app.use('*', cors({ origin: '*', exposeHeaders: ['WWW-Authenticate'] }))
+app.get(
+  '/.well-known/oauth-protected-resource/mcp',
+  protectedResourceMetadataHandler(mcpAuthOptions),
+)
+app.all('/mcp', clerkInstrumentHandler(createMcpHandler(createServer), mcpAuthOptions))
+
+export default app
+```

@@ -1,0 +1,259 @@
+---
+title: Build an MCP server on Cloudflare Workers
+description: Serve an authenticated MCP server from a plain fetch Cloudflare Worker with @clerk/mcp-tools/fetch, without a framework.
+---
+
+<TutorialHero
+  beforeYouStart={[
+    {
+      title: "A Clerk application is required",
+      link: "/docs/getting-started/quickstart/setup-clerk",
+      icon: "clerk",
+    },
+  ]}
+/>
+
+Build an MCP server on a Cloudflare Worker that exports `fetch`, without a framework. `@clerk/mcp-tools/fetch` verifies [access tokens](!oauth-access-token) with Clerk, challenges clients that try to call a protected tool without a token, and serves the protected resource metadata that tells MCP clients where to sign in. This guide requires `@clerk/mcp-tools` 1.1.0 or later.
+
+For a Next.js or Express app, see [Build an MCP server](/docs/guides/ai/mcp/build-mcp-server). If your Worker uses Hono, use `@clerk/mcp-tools/hono` instead, as [Instrument your MCP server](/docs/guides/ai/mcp/instrument-mcp-server) does.
+
+<Steps>
+  ## Register your MCP server
+
+  Use your Worker's full HTTPS endpoint, such as `https://mcp.example.com/mcp`, as the MCP server URL. Clerk issues tokens with that URL as their audience, and the Worker accepts only those tokens. Use the same URL in Clerk, in your Worker's `resourceUrl`, and in your MCP clients.
+
+  <Tabs items={["Clerk Dashboard", "Clerk CLI", "Agent"]}>
+    <Tab>
+      1. In the Clerk Dashboard, open **Agents** → [**MCP servers**](https://dashboard.clerk.com/~/agents/mcp-servers) and select **Add MCP server**, or **Get started** if this is your first server.
+      1. Enter the full endpoint in **MCP URL** and select **Add server**.
+    </Tab>
+
+    <Tab>
+      Run [`clerk agents mcp configure`](/docs/guides/ai/mcp/register-with-cli) with the full endpoint. To register it on your production instance, add `--instance prod`.
+
+      ```sh {{ filename: 'terminal', prompt: '$' }}
+      clerk agents mcp configure <mcp_server_url>
+      ```
+    </Tab>
+
+    <Tab>
+      Connect your agent to [Clerk's MCP server](/docs/guides/ai/mcp/clerk-mcp-server).
+
+      1. Use `list_applications` or `get_application` to identify your target application and instance.
+      1. Call `configure_mcp_server` with `application_id`, `instance` (`development`, `production`, or an instance ID), and `resource_url`. Pass `dry_run: true` to preview without saving.
+      1. Review the changes and blockers, then call it again with the same inputs and without `dry_run` to save.
+
+      To replace a saved URL, also pass `replace_resource_url` with the old URL.
+    </Tab>
+  </Tabs>
+
+  When you add your instance's first MCP server, Clerk turns on audience claims (`aud`), which the Worker checks. `configure_mcp_server` and `clerk agents mcp configure` also turn on [Client ID Metadata Documents (CIMD)](/docs/guides/configure/auth-strategies/oauth/client-id-metadata-documents) support, which MCP clients use to register; the Clerk Dashboard turns it on if you select **Allow public clients to connect**. If your instance already has MCP servers, see [OAuth settings](/docs/guides/ai/mcp/build-mcp-server#oauth-settings).
+
+  ## Install dependencies
+
+  ```npm
+  npm install @clerk/mcp-tools @clerk/backend @modelcontextprotocol/server
+  ```
+
+  `@clerk/mcp-tools/fetch` serves MCP with `@modelcontextprotocol/server` (MCP SDK 2.x), so this guide requires version 2.3.0 or later. `@clerk/mcp-tools` ships only as ECMAScript modules (ESM), so import it from an ES module.
+
+  ## Set your Clerk API keys
+
+  The Worker reads `CLERK_SECRET_KEY` and `CLERK_PUBLISHABLE_KEY` from the Worker `env` passed to `fetch`, never `process.env`, and builds its Clerk client with `createClerkClient()` from `@clerk/backend`. Set them as Worker secrets:
+
+  ```sh {{ filename: 'terminal', prompt: '$' }}
+  npx wrangler secret put CLERK_SECRET_KEY
+  npx wrangler secret put CLERK_PUBLISHABLE_KEY
+  ```
+
+  For local development with `wrangler dev`, add them to `.dev.vars` instead:
+
+  ```env {{ filename: '.dev.vars' }}
+  CLERK_PUBLISHABLE_KEY={{pub_key}}
+  CLERK_SECRET_KEY={{secret}}
+  ```
+
+  The Worker also passes `CLERK_API_URL`, `CLERK_API_VERSION`, and `CLERK_JWT_KEY` to the client when they're set. A missing key makes the request throw a `Clerk error:` that names it.
+
+  ## Create the Worker
+
+  `createClerkMcpWorker()` returns the Worker export. It passes the Worker `env` to your `server` factory so tools can use your bindings. When a client sends a valid token, the factory also receives its verified `authInfo`. It also serves the protected resource metadata. Set `resourceUrl` to the exact endpoint your clients use.
+
+  ```ts {{ filename: 'src/index.ts' }}
+  import { type ClerkEnv, createClerkMcpWorker, isClerkAuthInfo } from '@clerk/mcp-tools/fetch'
+  import { McpServer } from '@modelcontextprotocol/server'
+
+  interface Env extends ClerkEnv {
+    // Your Worker's other bindings
+  }
+
+  export default createClerkMcpWorker<Env>({
+    resourceUrl: 'https://mcp.example.com/mcp',
+    requiredScopes: ['profile'],
+    server: ({ authInfo }) => {
+      const server = new McpServer({ name: 'my-server', version: '1.0.0' })
+      server.registerTool(
+        'whoami',
+        { description: 'Gets the ID of the Clerk user who authorized this request' },
+        async () => {
+          if (!isClerkAuthInfo(authInfo)) {
+            return { content: [{ type: 'text', text: 'Not signed in with Clerk.' }], isError: true }
+          }
+          // `authInfo.token` is the bearer token, so return only the user ID
+          return { content: [{ type: 'text', text: authInfo.extra.userId }] }
+        },
+      )
+      return server
+    },
+  })
+  ```
+
+  Return a new `McpServer` from each call to the `server` factory. `authInfo` is `undefined` for a request without a token that the server lets through, such as a `server/discover` probe, so narrow it with `isClerkAuthInfo()` before you read `extra.userId`.
+
+  The factory gets no Worker `ctx`: one MCP handler serves every request with the same `env`. A tool can't call `ctx.waitUntil()`. If your tools need `ctx`, serve your own function handler with [`clerkInstrumentHandler()`](#add-mcp-to-an-existing-worker) instead. That function receives the Worker `ctx`.
+
+  The Worker serves every protocol revision MCP SDK 2.x does, including 2026-07-28 and its `server/discover`. It's discoverable by default: a client without a token can connect and list `whoami`, but a call to it gets the `401` challenge that starts sign-in. To require a token for every request, add `discoverable: false`. To let clients call some tools before they sign in, add `publicAccess: { tools: ['<tool_name>'] }`; see [Allow public access to your MCP server before sign-in](/docs/guides/ai/mcp/public-access).
+
+  ## Route the MCP endpoint
+
+  Route two URLs to this Worker: the MCP endpoint, and its protected resource metadata URL. [RFC 9728](https://datatracker.ietf.org/doc/html/rfc9728#section-3) builds the metadata URL by inserting `/.well-known/oauth-protected-resource` between the endpoint's host and its path and query:
+
+  | MCP endpoint (`resourceUrl`) | Protected resource metadata URL |
+  | - | - |
+  | `https://mcp.example.com/mcp` | `https://mcp.example.com/.well-known/oauth-protected-resource/mcp` |
+  | `https://mcp.example.com/mcp?tenant=acme` | `https://mcp.example.com/.well-known/oauth-protected-resource/mcp?tenant=acme` |
+  | `https://mcp.example.com` | `https://mcp.example.com/.well-known/oauth-protected-resource` |
+
+  A call to a protected tool without a valid token gets a `401` with a `WWW-Authenticate` challenge whose `resource_metadata` is that URL, as [RFC 9728 section 5.1](https://datatracker.ietf.org/doc/html/rfc9728#section-5.1) describes:
+
+  ```http
+  WWW-Authenticate: Bearer resource_metadata="https://mcp.example.com/.well-known/oauth-protected-resource/mcp"
+  ```
+
+  The metadata's `resource` is your `resourceUrl`, its `authorization_servers` lists your Clerk instance, derived from `CLERK_PUBLISHABLE_KEY`, and its `scopes_supported` lists `requiredScopes`, then any `challengeScopes`. Clients discard metadata whose `resource` isn't identical to the URL they built the metadata URL from ([RFC 9728 section 3.3](https://datatracker.ietf.org/doc/html/rfc9728#section-3.3)), so only the exact metadata URL gets it. Any other path or query, including the bare `/.well-known/oauth-protected-resource` for an endpoint with a path, goes through the token check to the MCP handler.
+
+  `createClerkMcpWorker()` owns every path it's routed, so on a Worker with other routes, send only these two URLs to it, or use `clerkInstrumentHandler()` instead.
+
+  `createClerkMcpWorker()` answers the Cross-Origin Resource Sharing (CORS) preflight to the MCP endpoint and exposes `WWW-Authenticate` on its responses, so browser-based MCP clients, such as MCP Inspector, can read the challenge from any origin. `clerkInstrumentHandler()` doesn't. With it, answer the preflight in your own `fetch` before the handler, and add `Access-Control-Allow-Origin` and `Access-Control-Expose-Headers: WWW-Authenticate` to the MCP route's responses. The metadata URL answers its own CORS preflight.
+
+  ## Deploy and check your server
+
+  Deploy the Worker with `npx wrangler deploy`. Then check its setup with the [Clerk CLI](/docs/guides/ai/mcp/register-with-cli#check-your-mcp-server):
+
+  ```sh {{ filename: 'terminal', prompt: '$' }}
+  clerk agents mcp check <mcp_server_url>
+  ```
+
+  If you registered it on your production instance, add `--instance prod` here too.
+
+  The command checks that the URL is registered, that your OAuth settings let MCP clients connect, and that the metadata URL names your server and your Clerk instance. Then [connect an MCP client](/docs/guides/ai/mcp/connect-mcp-client), sign in, and call `whoami`, which returns your Clerk user ID.
+</Steps>
+
+## Add MCP to an existing Worker
+
+If your Worker already serves other routes, wrap your MCP handler with `clerkInstrumentHandler()` and route only the MCP endpoint and its protected resource metadata URL to it. Every other route stays as it is. `clerkInstrumentHandler()` takes the handler that `createMcpHandler()` returns, as below, or any other `fetch`-style MCP handler.
+
+This example serves clients that don't need CORS. To support cross-origin browser clients, handle the MCP endpoint's preflight and add CORS headers to its responses as described in [Route the MCP endpoint](#route-the-mcp-endpoint).
+
+```ts {{ filename: 'src/index.ts', collapsible: true, mark: [14, 28, 36, 37] }}
+import { type ClerkEnv, clerkInstrumentHandler, isClerkAuthInfo } from '@clerk/mcp-tools/fetch'
+import { createMcpHandler, McpServer } from '@modelcontextprotocol/server'
+
+interface Env extends ClerkEnv {
+  // Your Worker's other bindings
+}
+
+function createServer() {
+  const server = new McpServer({ name: 'my-server', version: '1.0.0' })
+  server.registerTool(
+    'whoami',
+    { description: 'Gets the ID of the Clerk user who authorized this request' },
+    async (ctx) => {
+      const authInfo = ctx.http?.authInfo
+      if (!isClerkAuthInfo(authInfo)) {
+        return { content: [{ type: 'text', text: 'Not signed in with Clerk.' }], isError: true }
+      }
+      // `authInfo.token` is the bearer token, so return only the user ID
+      return { content: [{ type: 'text', text: authInfo.extra.userId }] }
+    },
+  )
+  return server
+}
+
+// Created once, not per request, so its limits hold across requests
+const mcpHandler = createMcpHandler(createServer)
+
+const authedHandler = clerkInstrumentHandler<Env>(mcpHandler, {
+  resourceUrl: 'https://mcp.example.com/mcp',
+  requiredScopes: ['profile'],
+})
+
+export default {
+  async fetch(request, env, ctx) {
+    const { pathname } = new URL(request.url)
+    if (pathname === '/mcp' || pathname === '/.well-known/oauth-protected-resource/mcp') {
+      return authedHandler(request, env, ctx)
+    }
+    // Your existing routes
+    return new Response('Not found', { status: 404 })
+  },
+} satisfies ExportedHandler<Env>
+```
+
+`ExportedHandler` is the Worker export type from the Cloudflare Workers runtime types.
+
+## How verification fails
+
+`createClerkMcpWorker()` and `clerkInstrumentHandler()` answer the same way:
+
+- A request for a protected operation without a token gets a `401` challenge. A rejected token gets a `401` challenge with `error="invalid_token"` ([RFC 6750 section 3.1](https://datatracker.ietf.org/doc/html/rfc6750#section-3.1)).
+- A token without every scope in `requiredScopes` gets a `403` challenge with `error="insufficient_scope"`.
+- When `resourceUrl` is a list of URLs, a request to an origin none of them has gets a `421`.
+- If Clerk can't verify a token at all, such as during an outage, the Worker answers with a JSON `{"error":"server_error"}` and no challenge, so clients keep their tokens. The status is the `429` or `5xx` that Clerk reported, or `500`, and the Worker logs the error with `console.error`.
+
+Pass an `onAuthFailure` function, `(failure, request) => void`, to get the reason for each `401`, `403`, or `421` the token check answers. It isn't called for the `421` the metadata URL gets from an origin no listed `resourceUrl` has. Keep the callback synchronous: it doesn't receive the Worker `ctx`, and the handler doesn't wait for a promise it returns. For every option, including `verifyToken` to verify tokens with your own function, see the [`@clerk/mcp-tools/fetch` README](https://github.com/clerk/mcp-tools/tree/main/fetch).
+
+## Report metrics
+
+To see your server's tool calls, errors, and auth failures in the Clerk Dashboard, add `reporting: true` to the options of `createClerkMcpWorker()` or `clerkInstrumentHandler()`. The Worker uses `CLERK_SECRET_KEY` and `ctx.waitUntil()` to send events in the background. Sending doesn't delay the response, but collecting auth failure details can delay a refused request's response by up to half a second. For where the events appear, what Clerk receives, and how to leave fields out, see [Instrument your MCP server](/docs/guides/ai/mcp/instrument-mcp-server).
+
+With `createClerkMcpWorker()`, `reporting: true` is the only change:
+
+```ts {{ filename: 'src/index.ts', mark: [4] }}
+export default createClerkMcpWorker<Env>({
+  resourceUrl: 'https://mcp.example.com/mcp',
+  requiredScopes: ['profile'],
+  reporting: true,
+  // ...
+})
+```
+
+The Worker passes each server your factory returns to `clerkInstrumentServer()` and times the handlers the factory registered, so it reports each handler's time and tells a tool that throws from one that returns an error.
+
+With `clerkInstrumentHandler()`, also call `clerkInstrumentServer(server)` where you create each MCP server, before you register its tools. A `POST` whose server was never passed to it logs a one-time `Clerk warning:`.
+
+```ts {{ filename: 'src/index.ts', mark: [4, 12, 22] }}
+import {
+  type ClerkEnv,
+  clerkInstrumentHandler,
+  clerkInstrumentServer,
+  isClerkAuthInfo,
+} from '@clerk/mcp-tools/fetch'
+
+// ...
+
+function createServer() {
+  const server = new McpServer({ name: 'my-server', version: '1.0.0' })
+  clerkInstrumentServer(server)
+  // Register your tools after this call
+  return server
+}
+
+// ...
+
+const authedHandler = clerkInstrumentHandler<Env>(mcpHandler, {
+  resourceUrl: 'https://mcp.example.com/mcp',
+  requiredScopes: ['profile'],
+  reporting: true,
+})
+```

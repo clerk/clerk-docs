@@ -28,20 +28,20 @@ This guide assumes that you've completed [Build an MCP server](/docs/guides/ai/m
 <Steps>
   ## Install the required version
 
-  `discoverable` and `publicAccess` require [`@clerk/mcp-tools`](https://github.com/clerk/mcp-tools) 1.0.0 or later.
+  This guide requires [`@clerk/mcp-tools`](https://github.com/clerk/mcp-tools) 1.1.0 or later, the version the build guide's `clerkInstrumentHandler()` needs.
 
   ```npm
   npm install @clerk/mcp-tools@latest
   ```
 
-  ## Add `publicAccess` to your options
+  ## Add `publicAccess`
 
-  [What `discoverable` and `publicAccess` open](#what-discoverable-and-publicaccess-open) explains each option.
+  Add `publicAccess` to `mcpAuthOptions`. `clerkInstrumentHandler()` reads it, and `protectedResourceMetadataHandler()` ignores it, so the same object still configures both routes. [What `discoverable` and `publicAccess` open](#what-discoverable-and-publicaccess-open) explains each option.
 
   <If sdk="nextjs">
-    Add `publicAccess` to `mcpAuthOptions` in `lib/mcp.ts`. `withClerkMcpAuth()` reads it, and `protectedResourceMetadataHandler()` ignores it, so the same object still configures both routes.
+    In `lib/mcp.ts`:
 
-    ```ts {{ filename: 'lib/mcp.ts', ins: [[5, 8]] }}
+    ```ts {{ filename: 'lib/mcp.ts', ins: [[5, 7]] }}
     // ...
 
     export const mcpAuthOptions = {
@@ -54,9 +54,9 @@ This guide assumes that you've completed [Build an MCP server](/docs/guides/ai/m
   </If>
 
   <If sdk="expressjs">
-    Add `publicAccess` to `mcpAuthOptions` in `index.ts`. `mcpAuth()` reads it, and `protectedResourceMetadataHandler()` ignores it, so the same object still configures both routes.
+    In `index.ts`:
 
-    ```ts {{ filename: 'index.ts', ins: [[5, 8]] }}
+    ```ts {{ filename: 'index.ts', ins: [[5, 7]] }}
     // ...
 
     const mcpAuthOptions = {
@@ -67,7 +67,7 @@ This guide assumes that you've completed [Build an MCP server](/docs/guides/ai/m
     } satisfies McpAuthOptions
     ```
 
-    `mcpAuth()` reads the body that `express.json()` parsed to see whether a request lists your tools or calls one. Keep `express.json()` mounted before `mcpAuth()`. Without it, `mcpAuth()` throws a `Clerk error:` for a JSON request without a token.
+    `clerkInstrumentHandler()` reads the body that `express.json()` parsed to see whether a request lists your tools or calls one. Keep `express.json()` mounted before `clerkInstrumentHandler()`. Without it, nothing is public: a JSON request without a token gets the `401` challenge, and `clerkInstrumentHandler()` logs a one-time `Clerk warning:` naming `express.json()`.
   </If>
 
   ## Add a public tool
@@ -78,7 +78,7 @@ This guide assumes that you've completed [Build an MCP server](/docs/guides/ai/m
     In `app/mcp/route.ts`, register `get_server_info` next to `whoami`. For a request without a token, `ctx.http?.authInfo` is `undefined`.
 
     ```ts {{ filename: 'app/mcp/route.ts', ins: [[6, 18]] }}
-    import { isClerkAuthInfo, withClerkMcpAuth } from '@clerk/mcp-tools/next'
+    import { clerkInstrumentHandler, isClerkAuthInfo } from '@clerk/mcp-tools/next'
     import { createMcpHandler } from 'mcp-handler'
     import { mcpAuthOptions } from '@/lib/mcp'
 
@@ -107,7 +107,7 @@ This guide assumes that you've completed [Build an MCP server](/docs/guides/ai/m
   </If>
 
   <If sdk="expressjs">
-    In `createServer()`, register `get_server_info` next to `whoami`. For a request without a token, `authInfo` is `undefined`, and so is `req.auth`.
+    In `createServer()`, register `get_server_info` next to `whoami`. For a request without a token, `ctx.http?.authInfo` is `undefined`.
 
     ```ts {{ filename: 'index.ts', ins: [[5, 17]] }}
     // ...
@@ -194,19 +194,19 @@ const mcpAuthOptions = {
 
 `publicAccess.tools`, `resources`, and `prompts` need `discoverable`. With `discoverable: false`, no client without a token can connect to reach them, so naming any of them is a TypeScript error and throws a `Clerk error:` at startup.
 
-The middleware checks a `POST` without a token against these options only when its body is `application/json`. Any other `POST` without a token gets the `401`. A mistake in `discoverable` or `publicAccess`, such as a `discoverable` that isn't `true` or `false`, throws a `Clerk error:` at startup.
+`clerkInstrumentHandler()` checks a `POST` without a token against these options only when its body is `application/json`. Any other `POST` without a token gets the `401`. A mistake in `discoverable` or `publicAccess`, such as a `discoverable` that isn't `true` or `false`, throws a `Clerk error:` at startup.
 
 ## Best practices
 
-A protected call still gets the same `401` challenge as before. Its `scope` lists `requiredScopes`, then `challengeScopes`, and clients request those scopes when the user signs in. The middleware still verifies any request that carries a token, even when the request asks only for something public. A token without every `requiredScopes` entry gets a `403` on every request, including calls to public tools.
+A protected call still gets the same `401` challenge as before. Its `scope` lists `requiredScopes`, then `challengeScopes`, and clients request those scopes when the user signs in. `clerkInstrumentHandler()` still verifies any request that carries a token, even when the request asks only for something public. A token without every `requiredScopes` entry gets a `403` on every request, including calls to public tools.
 
 To ask for scopes at the first sign-in without requiring them on every request, move them from `requiredScopes` to `challengeScopes`. Keep `requiredScopes` for the scopes that every signed-in request must have. A protected tool that needs a scope beyond those still declares it with [`requireAdditionalScopes()`](/docs/guides/ai/mcp/step-up-scopes), so a token without it gets the step-up challenge.
 
 ## Limitations
 
-The `401` has to come from the auth middleware. A tool can't ask the client to sign in: the MCP SDK turns an error thrown by a tool into a successful response with an error result, and clients don't treat that as a reason to sign in.
+The `401` has to come from `clerkInstrumentHandler()`. A tool can't ask the client to sign in: the MCP SDK turns an error thrown by a tool into a successful response with an error result, and clients don't treat that as a reason to sign in.
 
-MCP clients send other requests to your endpoint besides `POST`, and each one must reach the auth middleware:
+MCP clients send other requests to your endpoint besides `POST`, and each one must reach `clerkInstrumentHandler()`:
 
 - While your server is discoverable, a `GET` without a token gets a `405` with `Allow: POST` instead of the `401`. Clients open a `GET` stream after they connect. A `401` there would start sign-in before the user reaches anything protected.
 - A `DELETE` without a token gets the `401`. Clients send it only to end a session, and these stateless handlers never start one.
@@ -228,5 +228,5 @@ MCP clients send other requests to your endpoint besides `POST`, and each one mu
 - **Anyone can call a public tool.** Rate-limit or otherwise protect anything expensive that you open. Keep [`submit_feedback`](/docs/guides/ai/mcp/agent-feedback) protected. If it's open, anyone can file misleading reports and use up your instance's 100 reports per hour. [`create_browser_session`](/docs/guides/ai/mcp/browser-sessions) signs a browser in as the user, so it always needs a token.
 
 <If sdk="expressjs">
-  * **`express.json()` bounds the bodies of requests without a token.** It reads the whole body before `mcpAuth()` sees it, so its `limit` caps how much a client without a token can make your server buffer. Set `express.json({ limit })` to the size you accept from clients without a token. The default is `100kb`. `mcpAuth()` treats a body over 1 MiB as not public, but that check isn't an exact byte limit.
+  * **`express.json()` bounds the bodies of requests without a token.** It reads the whole body before `clerkInstrumentHandler()` sees it, so its `limit` caps how much a client without a token can make your server buffer. Set `express.json({ limit })` to the size you accept from clients without a token. The default is `100kb`. `clerkInstrumentHandler()` treats a body over 1 MiB as not public, but that check isn't an exact byte limit.
 </If>

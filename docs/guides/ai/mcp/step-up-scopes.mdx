@@ -30,7 +30,7 @@ Clients handle the challenge differently, so check your client's documentation. 
 <Steps>
   ## Install the required versions
 
-  This guide requires `@modelcontextprotocol/server` 2.3.0 or later and [`@clerk/mcp-tools`](https://github.com/clerk/mcp-tools) 1.0.0 or later. The SDK added the `scopeChallenge` option in 2.1, but this guide needs 2.3.0 or later for its security fixes. SDK 1.x (`@modelcontextprotocol/sdk`) and 2.0 don't have the option: TypeScript rejects it, and plain JavaScript ignores it.
+  This guide requires `@modelcontextprotocol/server` 2.3.0 or later and [`@clerk/mcp-tools`](https://github.com/clerk/mcp-tools) 1.1.0 or later. The SDK added the `scopeChallenge` option in 2.1, but this guide needs 2.3.0 or later for its security fixes. SDK 1.x (`@modelcontextprotocol/sdk`) and 2.0 don't have the option: TypeScript rejects it, and plain JavaScript ignores it.
 
   Install or update the packages.
 
@@ -44,15 +44,13 @@ Clients handle the challenge differently, so check your client's documentation. 
 
   <If sdk="expressjs">
     ```npm
-    npm install @clerk/mcp-tools@latest @modelcontextprotocol/server @modelcontextprotocol/node
+    npm install @clerk/mcp-tools@latest @modelcontextprotocol/server@latest @modelcontextprotocol/node@latest
     ```
 
-    The Express server in the [build guide](/docs/guides/ai/mcp/build-mcp-server) uses `streamableHttpHandler()` from `@clerk/mcp-tools/express`, which runs on SDK 1.x and can't send the challenge. This guide switches the `/mcp` route to `createMcpHandler()` from SDK 2 and adapts it to Express with `toNodeHandler()` from `@modelcontextprotocol/node`. `@modelcontextprotocol/node` 2.1.2 requires `@modelcontextprotocol/server` 2.4 or later, so on Express this guide needs 2.4 or later. After the switch, the route no longer uses `@modelcontextprotocol/sdk`. Uninstall it unless other code in your app imports it.
-
-    `@clerk/mcp-tools` 1.0.0 requires Express 5 or later.
+    The Express server from [Build an MCP server](/docs/guides/ai/mcp/build-mcp-server) already runs SDK 2.x, with `@modelcontextprotocol/server` 2.4.0 or later, the version this guide needs on Express. A server still on SDK 1.x can't send the challenge, so [switch it to SDK 2.x](/docs/guides/ai/mcp/build-mcp-server#mcp-sdk-1x) first.
   </If>
 
-  ## Allow clients to request the step-up scope
+  ## Allow the step-up scope
 
   A client can receive only the scopes your Clerk instance lets it request. If it asks for any other scope, Clerk rejects the authorization request with `invalid_scope`, and step-up fails. `email` is a built-in scope. For a scope of your own, such as `projects:write`, create a [custom scope](/docs/guides/configure/auth-strategies/oauth/how-clerk-implements-oauth#custom-scopes). Assign it to the pre-registered OAuth applications that can request it, and add it to the allowed scopes below for dynamic clients.
 
@@ -72,7 +70,7 @@ Clients handle the challenge differently, so check your client's documentation. 
     In `app/mcp/route.ts`, add `getPrimaryEmail()`, which reads the user's primary email address with `clerkClient()`.
 
     ```ts {{ filename: 'app/mcp/route.ts', ins: [2, [6, 11]] }}
-    import { isClerkAuthInfo, withClerkMcpAuth } from '@clerk/mcp-tools/next'
+    import { clerkInstrumentHandler, isClerkAuthInfo } from '@clerk/mcp-tools/next'
     import { clerkClient } from '@clerk/nextjs/server'
     import { createMcpHandler } from 'mcp-handler'
     import { mcpAuthOptions } from '@/lib/mcp'
@@ -86,8 +84,6 @@ Clients handle the challenge differently, so check your client's documentation. 
 
     // ...
     ```
-
-    `withClerkMcpAuth()` sets `resourceMetadataUrl` on the verified token, so the SDK's challenge points clients at your protected resource metadata.
   </If>
 
   <If sdk="expressjs">
@@ -105,20 +101,21 @@ Clients handle the challenge differently, so check your client's documentation. 
 
     // ...
     ```
-
-    `mcpAuth()` sets `resourceMetadataUrl` on the verified token, so the SDK's challenge points clients at your protected resource metadata.
   </If>
 
   ## Register the tool with a scope challenge
 
-  Pass `requireAdditionalScopes()` the scopes the tool needs, as separate arguments, and use the result as the tool's `scopeChallenge` option.
+  Pass `requireAdditionalScopes()` the scopes the tool needs, as separate arguments, and use the result as the tool's `scopeChallenge` option. `clerkInstrumentHandler()` still requires only the baseline `requiredScopes` from `mcpAuthOptions`. It also sets `resourceMetadataUrl` on the verified token, so the SDK's challenge points clients at your protected resource metadata.
 
   <If sdk="nextjs">
-    In `app/mcp/route.ts`, add the tool. `withClerkMcpAuth()` still requires only the baseline `requiredScopes` from `mcpAuthOptions`.
+    In `app/mcp/route.ts`, add the tool.
 
-    ```ts {{ filename: 'app/mcp/route.ts', del: [1], ins: [2, [11, 24]] }}
-    import { isClerkAuthInfo, withClerkMcpAuth } from '@clerk/mcp-tools/next'
-    import { isClerkAuthInfo, requireAdditionalScopes, withClerkMcpAuth } from '@clerk/mcp-tools/next'
+    ```ts {{ filename: 'app/mcp/route.ts', ins: [4, [14, 27]] }}
+    import {
+      clerkInstrumentHandler,
+      isClerkAuthInfo,
+      requireAdditionalScopes,
+    } from '@clerk/mcp-tools/next'
     // ...
 
     const handler = createMcpHandler((server) => {
@@ -143,54 +140,31 @@ Clients handle the challenge differently, so check your client's documentation. 
       )
     })
 
-    const authedHandler = withClerkMcpAuth(handler, mcpAuthOptions)
+    const authedHandler = clerkInstrumentHandler(handler, mcpAuthOptions)
 
     export { authedHandler as GET, authedHandler as POST, authedHandler as DELETE }
     ```
   </If>
 
   <If sdk="expressjs">
-    Update `index.ts`. On SDK 2, tool callbacks read the token from `ctx.http?.authInfo`. `toNodeHandler()` passes the SDK the `req.auth` that `mcpAuth()` sets. It also needs `req.body`, because `express.json()` has already read the request body.
+    In `index.ts`, add the tool to `createServer()`.
 
-    ```ts {{ filename: 'index.ts', collapsible: true, del: [9, 11, 12, [26, 31], 62], ins: [8, 13, 14, [32, 38], [40, 53], 57, 63] }}
-    import { clerkClient } from '@clerk/express'
+    ```ts {{ filename: 'index.ts', ins: [6, [17, 30]] }}
     import {
-      authorizationServerMetadataHandler,
+      clerkInstrumentHandler,
       isClerkAuthInfo,
-      mcpAuth,
       type McpAuthOptions,
       protectedResourceMetadataHandler,
       requireAdditionalScopes,
-      streamableHttpHandler,
     } from '@clerk/mcp-tools/express'
-    import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
-    import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
-    import { toNodeHandler } from '@modelcontextprotocol/node'
-    import { createMcpHandler, McpServer } from '@modelcontextprotocol/server'
-    import express from 'express'
-    import cors from 'cors'
 
     // ...
 
     function createServer() {
       const server = new McpServer({ name: 'profile-server', version: '1.0.0' })
-      // `authInfo.token` is the bearer token, so return only the user ID that `mcpAuth()` puts in `extra`
       server.registerTool(
         'whoami',
-        { description: 'Gets the ID of the Clerk user who authorized this request' },
-        async ({ authInfo }) => {
-          if (!isClerkAuthInfo(authInfo)) {
-            return { content: [{ type: 'text', text: 'Not signed in with Clerk.' }], isError: true }
-          }
-          return { content: [{ type: 'text', text: authInfo.extra.userId }] }
-        },
-        async (ctx) => {
-          const authInfo = ctx.http?.authInfo
-          if (!isClerkAuthInfo(authInfo)) {
-            return { content: [{ type: 'text', text: 'Not signed in with Clerk.' }], isError: true }
-          }
-          return { content: [{ type: 'text', text: authInfo.extra.userId }] }
-        },
+        // ...
       )
       server.registerTool(
         'get_primary_email',
@@ -209,15 +183,6 @@ Clients handle the challenge differently, so check your client's documentation. 
       return server
     }
 
-    const mcpHandler = toNodeHandler(createMcpHandler(createServer))
-
-    app.all(
-      '/mcp',
-      mcpAuth(mcpAuthOptions),
-      streamableHttpHandler(createServer, StreamableHTTPServerTransport),
-      (req, res) => mcpHandler(req, res, req.body),
-    )
-
     // The rest of your code...
     ```
   </If>
@@ -232,7 +197,7 @@ Clients handle the challenge differently, so check your client's documentation. 
 
   Claude Code doesn't open the consent screen on its own. Run `/mcp`, re-authenticate the server, and then ask again.
 
-  If the consent screen doesn't open again, check the `403` response's `WWW-Authenticate` header. Confirm that its `scope` lists the token's granted scopes followed by `email`, such as `profile offline_access email`, and that its `resource_metadata` is your protected resource metadata URL. If Clerk then answers the authorization request with `invalid_scope`, [allow clients to request the step-up scope](#allow-clients-to-request-the-step-up-scope).
+  If the consent screen doesn't open again, check the `403` response's `WWW-Authenticate` header. Confirm that its `scope` lists the token's granted scopes followed by `email`, such as `profile offline_access email`, and that its `resource_metadata` is your protected resource metadata URL. If Clerk then answers the authorization request with `invalid_scope`, [allow clients to request the step-up scope](#allow-the-step-up-scope).
 </Steps>
 
 ## Best practices

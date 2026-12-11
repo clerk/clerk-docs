@@ -1,0 +1,144 @@
+---
+title: Register and check your MCP server with the Clerk CLI
+description: Use clerk agents mcp configure to register your MCP server with Clerk, and clerk agents mcp check to check that it's set up for Clerk OAuth.
+---
+
+<TutorialHero
+  beforeYouStart={[
+    {
+      title: "Install Clerk CLI 4.5.0 or later",
+      link: "/docs/cli",
+      icon: "clerk",
+    },
+  ]}
+/>
+
+The [Clerk CLI](/docs/cli) can register your own MCP server with Clerk and check its setup from the terminal:
+
+- `clerk agents mcp configure <url>` registers the server's URL, so Clerk issues [access tokens](!oauth-access-token) with that URL as their audience.
+- `clerk agents mcp check [url]` checks that the server is registered, that your OAuth settings let MCP clients connect, and that the server publishes protected resource metadata that points to Clerk.
+
+Both commands do what the Clerk Dashboard's **Agents** → [**MCP servers**](https://dashboard.clerk.com/~/agents/mcp-servers) page does, so you or your coding agent can set up an MCP server without the Dashboard. To build the server itself, see [Build an MCP server](/docs/guides/ai/mcp/build-mcp-server) or [Build an MCP server on Cloudflare Workers](/docs/guides/ai/mcp/cloudflare-workers).
+
+`clerk mcp` is a different command: it connects AI clients, such as Claude Code and Cursor, to [Clerk's MCP server](/docs/guides/ai/mcp/clerk-mcp-server).
+
+## Choose the application and instance
+
+Sign in with `clerk auth login`. The commands target the application you linked with `clerk link`, on its development instance. To target another application or instance, pass `--app` or `--instance`. Both commands accept:
+
+| Option | Description |
+| - | - |
+| `--app <application_id>` | The application to target. It works from any directory. |
+| `--instance <instance>` | The instance to target: `dev`, `prod`, or a full instance ID. Defaults to the development instance. |
+| `--json` | Print the result as JSON. It's the default in [agent mode](#agent-output). |
+
+## Register your MCP server
+
+Run `clerk agents mcp configure` with your server's full HTTPS endpoint, the exact URL clients connect to (such as `https://mcp.example.com/mcp`):
+
+```sh {{ filename: 'terminal', prompt: '$' }}
+clerk agents mcp configure <mcp_server_url>
+```
+
+To register it on your production instance, add `--instance prod`.
+
+The command adds the URL to your instance as an OAuth resource marked as an MCP server. For the first MCP server on an instance, it also turns on the two OAuth settings MCP clients need, if they're off:
+
+- Audience claims (`aud_claim_enabled`), so access tokens carry the `aud` claim your server checks
+- [Client ID Metadata Documents (CIMD)](/docs/guides/configure/auth-strategies/oauth/client-id-metadata-documents) (`client_id_metadata_documents_advertised`), so MCP clients can register
+
+A URL that the Clerk Dashboard registered before Clerk began marking MCP servers is a _legacy registration_, listed in `legacy_mcp_servers` in the JSON output of `check`. Legacy registrations count as existing MCP servers, except the one you're registering, which the command marks as an MCP server.
+
+For any later MCP server, the command leaves your OAuth settings as they are and reports the ones that still block MCP clients. To change them, in the Clerk Dashboard, navigate to the [**OAuth applications**](https://dashboard.clerk.com/~/oauth-applications) page. The command never changes dynamic client registration, Proof Key for Code Exchange (PKCE), or consent settings.
+
+Audience claims and CIMD apply to every OAuth client on the instance, not only MCP clients. Before the command turns either on, it prints a warning that says so and asks `Proceed?`. If you answer no, it stops without changing anything. In agent mode, it doesn't ask, and `enabled_settings` in its output lists the settings it turned on.
+
+`configure` also accepts:
+
+| Option | Description |
+| - | - |
+| `--dry-run` | Show what the command would do without changing anything. It runs the same checks, so a conflicting URL still fails. The result describes each change as one it would make. |
+| `--yes` | Turn the settings on without asking. The warning still prints. |
+
+The command is safe to run again:
+
+- If the URL is already registered as an MCP server, nothing changes.
+- If the URL is a legacy registration, the command marks that registration as an MCP server instead of creating a new one.
+
+The command fails instead when:
+
+- Another OAuth resource on the instance already has the URL. The command fails with `oauth_resource_conflict` before it changes anything.
+- The application still uses the legacy OAuth provider. The command fails with `legacy_oauth_provider`. In the Clerk Dashboard, migrate the application on the [**OAuth applications**](https://dashboard.clerk.com/~/oauth-applications) page, then run the command again.
+
+Clerk compares URLs with a case-insensitive host and without a `:443` port. The URL must use `https`. The command refuses a URL that:
+
+- Has a fragment, credentials, whitespace, backslashes, or control characters
+- Has dot segments or characters that a URL parser would rewrite
+- Is longer than 2,048 bytes
+
+To register an `http://localhost` URL for local development, use the Clerk Dashboard instead.
+
+The command prints four values:
+
+- The **issuer** is your instance's Frontend API URL, which your server lists in `authorization_servers`.
+- The **audience** is the URL as Clerk stored it. Your server's tokens carry it.
+- The **protected resource metadata URL** is the URL your server must serve. Following [RFC 9728](https://datatracker.ietf.org/doc/html/rfc9728#section-3), it's the URL with `/.well-known/oauth-protected-resource` inserted between the host and the path, keeping the query: `https://mcp.example.com/.well-known/oauth-protected-resource/mcp` for the example above.
+- The **setup prompt** is a set of instructions your coding agent can follow to make the server accept Clerk tokens.
+
+## Check your MCP server
+
+After you deploy your server, run `clerk agents mcp check`:
+
+```sh {{ filename: 'terminal', prompt: '$' }}
+clerk agents mcp check <mcp_server_url>
+```
+
+If you registered the server on your production instance, add `--instance prod`.
+
+The URL is optional when the instance has exactly one MCP server, or no MCP server and exactly one legacy registration. With several, pass the URL. A URL that isn't registered on the instance fails with `mcp_server_not_registered` before the command sends any request to it.
+
+The command reports each check as pass or fail:
+
+| Check | Passes when |
+| - | - |
+| `resource_registered` | The URL is registered as an MCP server. A legacy registration fails, and the command tells you to run `clerk agents mcp configure` with the URL. |
+| `aud_claim_enabled` | Access tokens carry an audience claim. |
+| `client_registration` | MCP clients can register: CIMD or dynamic client registration is on. |
+| `protected_resource_metadata` | An unauthenticated `GET` of the protected resource metadata URL answers `200` within 10 seconds with a JSON object whose `resource` is identical to the registered URL and whose `authorization_servers` lists your instance's issuer. If the CLI can't determine your instance's issuer, the check fails without sending the request. Clients discard metadata whose `resource` isn't identical to the URL they built the metadata URL from ([RFC 9728 section 3.3](https://datatracker.ietf.org/doc/html/rfc9728#section-3.3)). |
+
+The command reads your settings without changing them. The metadata `GET` is the only request it sends to your server, so it sends no MCP request and doesn't check that your tools work. To test sign-in and tool calls, [connect an MCP client](/docs/guides/ai/mcp/connect-mcp-client). To track how agents use your server, see [Instrument your MCP server](/docs/guides/ai/mcp/instrument-mcp-server).
+
+When a check fails, the command prints the next steps and the setup prompt, then exits with `mcp_check_failed`.
+
+## Agent output
+
+In agent mode, or with `--json`, both commands print their result as JSON on stdout instead of the human-readable report. Agent mode is the default outside an interactive terminal (TTY). Set it with `--mode agent`. In agent mode, the commands print errors on stderr as a JSON object with `error.code` and `error.message`. A failed `check` still prints its full result on stdout before it exits.
+
+`clerk agents mcp configure` returns:
+
+| Field | Description |
+| - | - |
+| `application_id`, `instance_id` | The application and instance the command targeted. |
+| `dry_run` | `true` when you passed `--dry-run`: the command changed nothing, and the rest of the result is what it would do. |
+| `resource_url` | The URL as Clerk stored it, which is the audience tokens carry. |
+| `authorization_server` | The `issuer`, `audience`, and `protected_resource_metadata_url` your server should use. `issuer` is `null` when the CLI can't read it from the instance's Publishable Key. |
+| `mcp_server` | The registered resource's `id`, `uri`, and `name`. `null` on a dry run that would create the registration. |
+| `configuration` | `status` (`created`, `marked`, or `unchanged`), the `enabled_settings` the command turned on, the instance's `oauth_settings`, and the `blockers` that still stop MCP clients. |
+| `setup_prompt` | Instructions your coding agent can follow to make the server accept Clerk tokens. |
+| `next_steps` | What to do next. On a dry run that would change something, the first step is to run the command again without `--dry-run`. |
+
+`clerk agents mcp check` returns the same `application_id`, `instance_id`, `resource_url`, `mcp_server`, `authorization_server`, `next_steps`, and `setup_prompt` fields, plus the fields below. `resource_url`, `mcp_server`, `authorization_server`, and `setup_prompt` are `null` when there's no server to check.
+
+| Field | Description |
+| - | - |
+| `checks` | Each check's `name`, `status` (`pass` or `fail`), and `message`. |
+| `passed` | `true` when every check passed. |
+| `configuration` | `status` (`configured`, `not_configured`, or `migration_required`), the instance's `mcp_servers` and `legacy_mcp_servers`, its `oauth_settings`, and the `blockers`. |
+
+## Exit codes
+
+| Exit code | Meaning |
+| - | - |
+| `0` | The command succeeded. For `check`, every check passed. |
+| `1` | The command failed, such as with `oauth_resource_conflict`, `legacy_oauth_provider`, or `mcp_server_not_registered`, or a check failed (`mcp_check_failed`). |
+| `2` | The input was invalid (`usage_error`), such as a URL the command refuses, or `check` without a URL on an instance with several MCP servers. |

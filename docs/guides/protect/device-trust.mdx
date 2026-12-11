@@ -15,6 +15,10 @@ When Device Trust is enabled, Clerk treats every new device as untrusted until t
 Device Trust is off by default for applications created before November 14, 2025. Before turning it on:
 
 - **Turn on password sign-in.** Device Trust only applies when [password sign-in](/docs/guides/configure/auth-strategies/sign-up-sign-in-options#password) is enabled.
+- **Require a verified email address or phone number at sign-up.** Device Trust can only challenge users who have a verified email address or phone number, and users can sign up without one unless you require it. In the Clerk Dashboard, navigate to the [**User & authentication**](https://dashboard.clerk.com/~/user-authentication/user-and-authentication) page and set up one of the following:
+  - Require an email address or phone number, and turn on **Verify at sign-up** for it.
+  - Leave both optional, turn on **Verify at sign-up** for both, and keep them as the only sign-up identifiers (no username or Web3 wallet).
+- **Create Backend API users with a verified email address or phone number.** The [Backend API](/docs/reference/backend-api/tag/users/POST/users){{ target: '_blank' }} marks the email addresses and phone numbers you pass when you create a user as verified, unless you include `reserved` in the `email_address_identification_status` or `phone_number_identification_status` array.
 - **Check your custom sign-in flow.** If your flow accepts passwords, it must handle the `needs_client_trust` status. See [Impact on custom sign-in flows](#impact-on-custom-sign-in-flows).
 
 Once your application meets these requirements, turn on Device Trust:
@@ -35,12 +39,24 @@ Device Trust automatically requires a [second factor](!second-factor) when **all
 
 1. The user enters a **valid password**.
 1. The user **hasn't enabled [multi-factor authentication (MFA)](/docs/guides/configure/auth-strategies/sign-up-sign-in-options#multi-factor-authentication)**.
-1. The user is signing in from a **new device**.
+1. The user is signing in from a **new device**, meaning one Clerk doesn't trust for the user yet. See [Check whether a device is trusted](#check-whether-a-device-is-trusted) for what makes Clerk trust a device.
+1. The user has a **verified email address or phone number** that Clerk can send the challenge to (and isn't signing in with an unverified email address or phone number).
+1. Device Trust **isn't bypassed** for the user, either by the user's **Bypass Device Trust** setting or because the user is an [app review account](/docs/guides/development/deployment/app-review).
 
 When these conditions are met, Clerk uses an email code, SMS code, or email link based on your settings. The user must complete this verification to finish the sign-in process.
 
 > [!NOTE]
 > If the user has already enabled MFA (such as an authenticator app or SMS verification), Device Trust will not trigger - their existing MFA method will be used instead.
+
+### Unverified email addresses and phone numbers
+
+If a user signs in with an unverified email address or phone number - or has no verified email address or phone number on their account - Device Trust skips the challenge. Unless the user has enabled MFA, the sign-in completes with the password alone.
+
+A user can only sign in with an unverified email address or phone number when it's [reserved](/docs/guides/configure/auth-strategies/social-connections/account-linking#reserved-email-address). For example, the user signed up without verifying it while **Verify at sign-up** was off, or you created the user with a reserved email address or phone number through the Backend API.
+
+Requiring a verified email address or phone number at sign-up protects new accounts going forward. Existing accounts stay unprotected if they have no verified email address or phone number, or if they have a reserved one, because anyone with the password can sign in with the reserved one and skip the challenge. That lasts until the user enables MFA, or until the user has a verified email address or phone number and no reserved one left.
+
+A reserved email address stops working for sign-in once the user verifies it, removes it, or verifies another email address. Reserved phone numbers work the same way. Verifying an email address doesn't affect a reserved phone number, and verifying a phone number doesn't affect a reserved email address.
 
 ## How Device Trust differs from traditional MFA
 
@@ -124,7 +140,7 @@ For a complete implementation example, see the [email/password custom flow guide
 After the user enters their password, the sign-in's `clientTrustState` property reports whether Clerk trusts the device for the user. Use it to record Device Trust outcomes in your analytics. It's one of the following values:
 
 - `'new'`: Clerk doesn't trust the device for the user yet, or can't confirm that it does. While the status is `needs_client_trust`, the value is `'new'`.
-- `'known'`: Clerk trusts the device for the user because the user signed up or completed a sign-in on it before, with or without a second factor.
+- `'known'`: Clerk trusts the device for the user because the user signed up on it, passed a second factor or Device Trust challenge on it, completed a non-password sign-in on it, or verified an email address or phone number by code while signed in on it.
 - `'pending'`: Clerk has no identifier or account to check the device against. A password sign-in never returns this value once the password is verified.
 
 With the **Device Trust Status** update and an SDK that supports the `needs_client_trust` status, Clerk returns the value only after the first factor, such as the password, is verified, so entering an identifier doesn't reveal whether that account has signed in on the device. Before then, the value is `undefined`. Otherwise, Clerk returns the value on every response. When Device Trust is off, the value is `undefined`.
@@ -147,7 +163,10 @@ Use the value together with the sign-in's status:
 - If the status is `needs_client_trust`, the value is `'new'`, and Clerk asks for a second factor to verify the device before the sign-in completes.
 - If the status is `needs_second_factor`, the user has MFA, or your application hasn't opted in to the **Device Trust Status** update. `'known'` means Clerk trusted the device before this sign-in, and `'new'` means it didn't or couldn't confirm that it did.
 - If the status is `needs_new_password`, the user must set a new password before the sign-in completes. `'known'` means Clerk trusted the device before this sign-in, and `'new'` means it didn't or couldn't confirm that it did.
-- If the status is `complete`, the value is usually `'known'`, because Clerk either already trusted the device or trusted it when the sign-in completed. Clerk trusts the device on completion even when it couldn't verify it, for example for a user who has no verified email address or phone number. The value is `'new'` instead when the user signed in with an email address or phone number that isn't verified.
+- If the status is `complete`:
+  - `'known'` means Clerk already trusted the device, or trusted it when the user completed a second factor, Device Trust challenge, or non-password sign-in.
+  - `'new'` means the device wasn't trusted and a password-only sign-in completed without a challenge, for example because the user has no verified email address or phone number. A password-only sign-in doesn't make Clerk trust the device, so a later password sign-in on it requires a challenge once all [Device Trust conditions](#how-device-trust-works) are met. The exception is when the user verifies an email address or phone number by code while signed in on the device, which makes Clerk trust it.
+  - Clerk also returns `'new'` when the user signed in with an unverified email address or phone number, or when Device Trust is bypassed for the user. That holds even on a device Clerk already trusts, and even after a second factor or non-password sign-in.
 - If the value is `undefined` after the first factor is verified and your SDK meets the minimum version, Device Trust is off.
 
 If you use the legacy [`SignIn`](/docs/reference/objects/sign-in) object, read `signIn.clientTrustState` after `signIn.attemptFirstFactor({ strategy: 'password', password })`, or after `signIn.create()` when you pass the `password` with the `identifier`.
@@ -155,4 +174,4 @@ If you use the legacy [`SignIn`](/docs/reference/objects/sign-in) object, read `
 ## Limitations
 
 - **Password-only**: Device Trust only applies to password-based sign-ins. Passwordless authentication methods (such as email link sign-ins, [OTPs](!otp), passkeys, and OAuth) are not affected.
-- **Email/Phone number required**: Device Trust requires the user to have a verified email address or phone number to receive the verification.
+- **Verified email or phone number required**: Device Trust requires a verified email address or phone number to send the challenge to. See [Unverified email addresses and phone numbers](#unverified-email-addresses-and-phone-numbers) for which sign-ins skip the challenge and how to protect those accounts.

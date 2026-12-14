@@ -29,9 +29,15 @@ const response = await clerkClient.organizations.getOrganization({ slug })
 
 ## Example
 
-To use the `getOrganization()` method, you first need to initialize the [`clerkClient()`](/docs/reference/backend/overview) helper. Then, you need to get the [Active Organization's](!active-organization) ID which you can access from the [`Auth`](/docs/reference/backend/types/auth-object) object. Finally, you can pass the Organization ID to the `getOrganization()` method to get the [Backend `Organization`](/docs/reference/backend/types/backend-organization) object.
+<If notSdk="hono">
+  To use the `getOrganization()` method, you first need to initialize the [`clerkClient()`](/docs/reference/backend/overview) helper. Then, you need to get the [Active Organization's](!active-organization) ID which you can access from the [`Auth`](/docs/reference/backend/types/auth-object) object. Finally, you can pass the Organization ID to the `getOrganization()` method to get the [Backend `Organization`](/docs/reference/backend/types/backend-organization) object.
+</If>
 
-<If notSdk={["nextjs", "astro", "expressjs", "fastify", "nuxt", "react-router", "tanstack-react-start"]}>
+<If sdk="hono">
+  To use `getOrganization()` in Hono, get the [Active Organization's](!active-organization) ID with [`getAuth(c)`](/docs/reference/hono/get-auth), then call `c.get('clerk').organizations.getOrganization()` to retrieve the [Backend `Organization`](/docs/reference/backend/types/backend-organization) object.
+</If>
+
+<If notSdk={["nextjs", "astro", "expressjs", "fastify", "hono", "nuxt", "react-router", "tanstack-react-start"]}>
   ```js
   import { createClerkClient } from '@clerk/backend'
 
@@ -197,6 +203,25 @@ To use the `getOrganization()` method, you first need to initialize the [`clerkC
       res.json(organization)
     })
   }
+  ```
+</If>
+
+<If sdk="hono">
+  ```ts {{ filename: 'src/index.ts' }}
+  import { clerkMiddleware, getAuth } from '@clerk/hono'
+  import { Hono } from 'hono'
+
+  const app = new Hono()
+  app.use('*', clerkMiddleware())
+
+  app.get('/organization', async (c) => {
+    const { userId, orgId } = getAuth(c)
+    if (!userId) return c.json({ error: 'Unauthorized' }, 401)
+    if (!orgId) return c.json({ error: 'No Active Organization' }, 404)
+
+    const organization = await c.get('clerk').organizations.getOrganization({ organizationId: orgId })
+    return c.json(organization)
+  })
   ```
 </If>
 

@@ -3,7 +3,7 @@ title: '`clerkClient`'
 description: Use clerkClient to interact with Clerk's Backend API resources.
 ---
 
-{/* DOCS NOTE: The IF blocks depend on if the SDK can access clerkClient() or not. The SDKs that can access clerkClient() are nextjs, astro, express, fastify, nuxt, react-router, and tanstack-react-start. Everything else must install the `@clerk/backend` package separately. */}
+{/* DOCS NOTE: The IF blocks depend on whether the SDK includes a Backend API client. The SDKs that do are nextjs, astro, expressjs, fastify, hono, nuxt, react-router, and tanstack-react-start. Everything else must install the `@clerk/backend` package separately. Hono accesses the client through `c.get('clerk')` rather than `clerkClient()`. */}
 
 The `clerkClient` is a wrapper around the [Backend API](/docs/reference/backend-api){{ target: '_blank' }} that makes it easier to interact with the API **for JavaScript environments**. For example, to retrieve a list of all users in your application, you can use the [`users.getUserList()`](/docs/reference/backend/user/get-user-list) method instead of manually making a fetch request to the [`https://api.clerk.com/v1/users`](/docs/reference/backend-api/tag/users/GET/users){{ target: '_blank' }} endpoint.
 
@@ -15,7 +15,7 @@ The `clerkClient` is a wrapper around the [Backend API](/docs/reference/backend-
 
 ## Installation
 
-<If notSdk={["nextjs", "astro", "expressjs", "fastify", "nuxt", "react-router", "tanstack-react-start"]}>
+<If notSdk={["nextjs", "astro", "expressjs", "fastify", "hono", "nuxt", "react-router", "tanstack-react-start"]}>
   Some of Clerk's SDKs, like Next.js and React Router, re-export `clerkClient` from their package. If you are not using one of these SDKs, install the `@clerk/backend` package using the following command:
 
   ```npm {{ filename: 'terminal' }}
@@ -27,11 +27,25 @@ The `clerkClient` is a wrapper around the [Backend API](/docs/reference/backend-
   The SDK you are using already includes an instance of `clerkClient`, so you don't need to install `@clerk/backend` separately.
 </If>
 
+<If sdk="hono">
+  The Hono SDK includes a Backend API client, so you don't need to install `@clerk/backend` separately. Unlike the other SDKs, `@clerk/hono` does not export `clerkClient`; after [`clerkMiddleware()`](/docs/reference/hono/clerk-middleware) runs, access the client with `c.get('clerk')`.
+</If>
+
 ## Usage
 
-`clerkClient()` is organized around [resources](#resources), such as **Users** and **Organizations**. To access a resource, you must **first instantiate a `clerkClient` instance.**
+The Backend API client is organized around [resources](#resources), such as **Users** and **Organizations**.
 
-<If notSdk={["nextjs", "astro", "expressjs", "fastify", "nuxt", "react-router", "tanstack-react-start"]}>
+<If sdk="hono">
+  Apply [`clerkMiddleware()`](/docs/reference/hono/clerk-middleware), then access the client with `c.get('clerk')` inside a route. By default, the client uses your [Secret Key](!secret-key) from `CLERK_SECRET_KEY` in the runtime environment.
+
+  To customize the client, pass [options to `clerkMiddleware()`](/docs/reference/hono/clerk-middleware#clerkmiddleware-options).
+</If>
+
+<If notSdk="hono">
+  To access a resource, you must **first instantiate a `clerkClient` instance.**
+</If>
+
+<If notSdk={["nextjs", "astro", "expressjs", "fastify", "hono", "nuxt", "react-router", "tanstack-react-start"]}>
   To instantiate a `clerkClient` instance, you must call `createClerkClient()` and pass in your Clerk [Secret Key](!secret-key). You can also pass other [`options`](#createclerkclient-options) to customize the behavior of the `clerkClient` instance.
 
   > [!NOTE]
@@ -218,7 +232,25 @@ The [`Auth`](/docs/reference/backend/types/auth-object) object contains importan
 
 <Include src="_partials/auth-object-table" />
 
-<If notSdk={["nextjs", "astro", "expressjs", "fastify", "nuxt", "react-router", "tanstack-react-start"]}>
+<If sdk="hono">
+  ```ts
+  import { Hono } from 'hono'
+  import { clerkMiddleware, getAuth } from '@clerk/hono'
+
+  const app = new Hono()
+  app.use('*', clerkMiddleware())
+
+  app.get('/user', async (c) => {
+    const { userId } = getAuth(c)
+    if (!userId) return c.json({ error: 'Unauthorized' }, 401)
+
+    const user = await c.get('clerk').users.getUser(userId)
+    return c.json({ userId: user.id })
+  })
+  ```
+</If>
+
+<If notSdk={["nextjs", "astro", "expressjs", "fastify", "hono", "nuxt", "react-router", "tanstack-react-start"]}>
   The following example demonstrates how to retrieve the authenticated user's ID using `request.auth`. It also shows how to use the [`getUser()`](/docs/reference/backend/user/get-user) method to get the [Backend `User` object](/docs/reference/backend/types/backend-user).
 
   ```js
@@ -460,13 +492,15 @@ The [`Auth`](/docs/reference/backend/types/auth-object) object contains importan
   </If>
 </If>
 
-### `createClerkClient({ options })`
+<If notSdk="hono">
+  ### `createClerkClient({ options })`
 
-The `createClerkClient()` function requires an `options` object with at least the `secretKey` provided. It is recommended to set these options as [environment variables](/docs/guides/development/clerk-environment-variables#api-and-sdk-configuration) where possible, and then pass them. For example, you can set the `secretKey` option using the `CLERK_SECRET_KEY` environment variable, and then pass it like this: `createClerkClient({ secretKey: process.env.CLERK_SECRET_KEY })`.
+  The `createClerkClient()` function requires an `options` object with at least the `secretKey` provided. It is recommended to set these options as [environment variables](/docs/guides/development/clerk-environment-variables#api-and-sdk-configuration) where possible, and then pass them. For example, you can set the `secretKey` option using the `CLERK_SECRET_KEY` environment variable, and then pass it like this: `createClerkClient({ secretKey: process.env.CLERK_SECRET_KEY })`.
 
-The following options are available:
+  The following options are available:
 
-<Include src="_partials/clerk-options" />
+  <Include src="_partials/clerk-options" />
+</If>
 
 ## Resources
 

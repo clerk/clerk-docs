@@ -1,0 +1,82 @@
+---
+title: '`getAuth()`'
+description: The getAuth(c) helper retrieves authentication state from the Hono context.
+sdk: hono
+---
+
+The `getAuth(c)` helper retrieves authentication state from the Hono context. It returns the [`Auth` object](/docs/reference/backend/types/auth-object), which includes information such as the user's ID, session ID, and Organization ID. Apply [`clerkMiddleware()`](/docs/reference/hono/clerk-middleware) before calling it.
+
+## Usage
+
+Use `getAuth(c)` to protect routes based on authentication or authorization status. You can choose how to respond to signed-out users, such as returning a `401` response or redirecting them to sign in.
+
+### Example: Protect a route based on authentication status
+
+The following example uses `getAuth(c)` to protect the route based on _authentication_ status.
+
+```ts
+import { clerkMiddleware, getAuth } from '@clerk/hono'
+import { Hono } from 'hono'
+
+const app = new Hono()
+
+// Apply `clerkMiddleware()` to all routes
+app.use('*', clerkMiddleware())
+
+app.get('/protected', (c) => {
+  // Read the current authentication state
+  const { userId } = getAuth(c)
+
+  // Return a 401 response when the user is signed out
+  return userId ? c.json({ userId }) : c.json({ error: 'Unauthorized' }, 401)
+})
+```
+
+### Example: Protect a route based on authorization status
+
+The following example uses `getAuth(c)` to protect the route based on _authentication_ and _authorization_ status.
+
+```ts
+import { clerkMiddleware, getAuth } from '@clerk/hono'
+import { Hono } from 'hono'
+
+const app = new Hono()
+
+// Apply `clerkMiddleware()` to all routes
+app.use('*', clerkMiddleware())
+
+app.get('/path', (c) => {
+  // Use `getAuth(c)` to protect a route based on authorization status
+  const auth = getAuth(c)
+
+  // Handle if the user is not authenticated
+  if (!auth.isAuthenticated) {
+    return c.text('Unauthorized', 401)
+  }
+
+  // Handle if the user is authenticated but not authorized
+  if (!auth.has({ permission: 'org:admin:example' })) {
+    return c.text('Forbidden', 403)
+  }
+
+  return c.json(auth)
+})
+```
+
+## `getAuth()` options
+
+Pass the Hono context as the first argument. For session-based routes, you can pass an optional second argument to configure pending sessions.
+
+<Properties>
+  - `c`
+  - `Context`
+
+  The Hono context. [`clerkMiddleware()`](/docs/reference/hono/clerk-middleware) must run before `getAuth(c)`.
+
+  ---
+
+  - `options?`
+  - `{ treatPendingAsSignedOut?: boolean }`
+
+  Controls whether `getAuth(c)` treats a [`pending` session](/docs/guides/configure/session-tasks#session-states) as signed out in the returned Auth object. Defaults to `true`.
+</Properties>

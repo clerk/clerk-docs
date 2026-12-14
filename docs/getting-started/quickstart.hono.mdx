@@ -1,0 +1,363 @@
+---
+title: Hono Quickstart
+description: Learn how to add Clerk authentication and user management to your Hono server.
+sdk: hono
+search:
+  keywords:
+    - quickstart
+---
+
+<TutorialHero
+  exampleRepo={[
+    {
+      title: "Hono Quickstart Repo",
+      link: "https://github.com/clerk/clerk-hono-quickstart"
+    }
+  ]}
+  beforeYouStart={[
+    {
+      title: "Set up a Clerk application",
+      link: "/docs/getting-started/quickstart/setup-clerk",
+      icon: "clerk",
+    }
+  ]}
+/>
+
+Learn how to integrate Clerk into your Hono backend for secure user authentication and management. This guide focuses on backend implementation and requires a [Clerk frontend SDK](/docs#explore-by-frontend-framework) to function correctly.
+
+> [!NOTE]
+> The Hono SDK supports Hono 4 and stable Hono 5. This quickstart uses Node.js 22.12 or later and runs on Node.js by default. You can also run the same app on Cloudflare Workers or Bun.
+
+<Steps>
+  ## Create a new Hono app
+
+  If you don't already have a Hono app, run the following commands to [create a new one](https://hono.dev/docs/getting-started/nodejs) with the Node.js template.
+
+  <CodeBlockTabs options={["npm", "pnpm", "yarn", "bun"]}>
+    ```bash
+    npm create hono@latest clerk-hono-quickstart -- --template nodejs --install --pm npm
+    cd clerk-hono-quickstart
+    ```
+
+    ```bash
+    pnpm create hono@latest clerk-hono-quickstart --template nodejs --install --pm pnpm
+    cd clerk-hono-quickstart
+    ```
+
+    ```bash
+    yarn create hono clerk-hono-quickstart --template nodejs --install --pm yarn
+    cd clerk-hono-quickstart
+    ```
+
+    ```bash
+    bun create hono@latest clerk-hono-quickstart --template nodejs --install --pm bun
+    cd clerk-hono-quickstart
+    ```
+  </CodeBlockTabs>
+
+  The template puts the Hono app in `src/app.ts` and the Node.js server that runs it in `src/index.ts`. This guide adds Clerk to `src/app.ts`, so Cloudflare Workers and Bun can run the same app.
+
+  ## Install `@clerk/hono`
+
+  The [Clerk Hono SDK](/docs/reference/hono/overview) provides a range of backend utilities to simplify user authentication and management in your application.
+
+  Run the following command to install the SDK:
+
+  ```npm
+  npm install @clerk/hono
+  ```
+
+  ## Set your Clerk API keys
+
+  <Include src="_partials/quickstarts/set-clerk-api-keys" />
+
+  ```env {{ filename: '.env' }}
+  CLERK_PUBLISHABLE_KEY={{pub_key}}
+  CLERK_SECRET_KEY={{secret}}
+  ```
+
+  All three runtimes read this file. Node.js loads it through the `--env-file` flag in the scripts you add later, and Bun loads it automatically. Wrangler reads `.env` only when the project has no `.dev.vars` file, so delete any leftover `.dev.vars` file. Neither file is deployed with your Worker.
+
+  ## Add `clerkMiddleware()` to your app
+
+  The [`clerkMiddleware()`](/docs/reference/hono/clerk-middleware) function checks the request's cookies and headers for Clerk credentials. It makes the [`Auth` object](/docs/reference/backend/types/auth-object) available through [`getAuth(c)`](/docs/reference/hono/get-auth) on the Hono context and adds the [Clerk Backend API client](/docs/reference/backend/overview) as `c.get('clerk')`.
+
+  Replace the contents of `src/app.ts` with the following code:
+
+  ```ts {{ filename: 'src/app.ts', mark: [2, [4, 9], 11, 13] }}
+  import { Hono } from 'hono'
+  import { clerkMiddleware } from '@clerk/hono'
+
+  type Bindings = {
+    CLERK_PUBLISHABLE_KEY: string
+    CLERK_SECRET_KEY: string
+  }
+
+  const app = new Hono<{ Bindings: Bindings }>()
+
+  app.use('*', clerkMiddleware())
+
+  app.get('/', (c) => c.json({ ok: true }))
+
+  export default app
+  ```
+
+  ## Protect your routes using `getAuth()`
+
+  To protect your routes, use the [`getAuth()`](/docs/reference/hono/get-auth) helper in the route body. `getAuth(c)` returns the authentication state from the Hono context, so you can choose how your application responds when the user isn't authenticated.
+
+  In the following example, `getAuth(c)` protects the `/protected` and `/user` routes. If the user isn't authenticated, the routes return a `401` status code. If the user is authenticated, `/protected` returns their ID, and `/user` uses `c.get('clerk').users.getUser()` to fetch the current user's `User` object from the [Clerk Backend API](/docs/reference/backend/overview).
+
+  ```ts {{ filename: 'src/app.ts', mark: [2, [15, 26]], collapsible: true }}
+  import { Hono } from 'hono'
+  import { clerkMiddleware, getAuth } from '@clerk/hono'
+
+  type Bindings = {
+    CLERK_PUBLISHABLE_KEY: string
+    CLERK_SECRET_KEY: string
+  }
+
+  const app = new Hono<{ Bindings: Bindings }>()
+
+  app.use('*', clerkMiddleware())
+
+  app.get('/', (c) => c.json({ ok: true }))
+
+  app.get('/protected', (c) => {
+    const { userId } = getAuth(c)
+    return userId ? c.json({ userId }) : c.json({ error: 'Unauthorized' }, 401)
+  })
+
+  app.get('/user', async (c) => {
+    const { userId } = getAuth(c)
+    if (!userId) return c.json({ error: 'Unauthorized' }, 401)
+
+    const user = await c.get('clerk').users.getUser(userId)
+    return c.json({ userId: user.id })
+  })
+
+  export default app
+  ```
+
+  ## Configure the runtimes
+
+  The app runs on Node.js by default. Complete the Node.js tab first. To also run the app on Cloudflare Workers or Bun, complete that runtime's tab.
+
+  <Tabs items={["Node.js", "Cloudflare Workers", "Bun"]}>
+    <Tab>
+      If your existing Hono app doesn't already have the Node.js dependencies, install them:
+
+      ```npm
+      npm install @hono/node-server
+      npm install --save-dev @types/node tsx typescript
+      ```
+
+      Replace the contents of `src/index.ts` with the following code. It's the template's Node.js server, with the port read from the `PORT` environment variable:
+
+      ```ts {{ filename: 'src/index.ts', mark: [6] }}
+      import { serve } from '@hono/node-server'
+      import app from './app.js'
+
+      serve(
+        {
+          fetch: app.fetch,
+          port: Number(process.env.PORT ?? 3000),
+        },
+        (info) => {
+          console.log(`Server is running on http://localhost:${info.port}`)
+        },
+      )
+      ```
+
+      In `package.json`, update the `dev` and `start` scripts to load `.env`, and add the `dev:node` and `typecheck` scripts:
+
+      ```json {{ filename: 'package.json', mark: [3, 4, 6, 7] }}
+      {
+        "scripts": {
+          "dev": "tsx watch --env-file=.env src/index.ts",
+          "dev:node": "tsx watch --env-file=.env src/index.ts",
+          "build": "tsc",
+          "start": "node --env-file-if-exists=.env dist/index.js",
+          "typecheck": "tsc --noEmit"
+        }
+      }
+      ```
+    </Tab>
+
+    <Tab>
+      Install Wrangler to run the app on Cloudflare Workers:
+
+      ```npm
+      npm install --save-dev wrangler
+      ```
+
+      Create `wrangler.jsonc` in the project root. Wrangler runs the app in `src/app.ts`, not the Node.js server in `src/index.ts`.
+
+      ```json {{ filename: 'wrangler.jsonc' }}
+      {
+        "$schema": "node_modules/wrangler/config-schema.json",
+        "name": "clerk-hono-quickstart",
+        "main": "src/app.ts",
+        "compatibility_date": "2026-12-02"
+      }
+      ```
+
+      In `package.json`, add the following scripts:
+
+      ```json {{ filename: 'package.json' }}
+      {
+        "scripts": {
+          "dev:workers": "wrangler dev",
+          "deploy": "wrangler deploy --minify",
+          "cf-typegen": "wrangler types --env-interface CloudflareBindings"
+        }
+      }
+      ```
+    </Tab>
+
+    <Tab>
+      Bun runs the app in `src/app.ts` directly, so the Node.js server in `src/index.ts` isn't used. [Install Bun](https://bun.sh/docs/installation) if you don't already have it.
+
+      In `package.json`, add the following script:
+
+      ```json {{ filename: 'package.json' }}
+      {
+        "scripts": {
+          "dev:bun": "bun --hot run src/app.ts"
+        }
+      }
+      ```
+    </Tab>
+  </Tabs>
+
+  ## Run the app
+
+  Choose a runtime. After starting the app, get a fresh [session token](/docs/guides/sessions/session-tokens) from a frontend using the same Clerk application, or follow the [backend-only testing steps](/docs/guides/development/testing/overview#get-a-valid-session-token) to test a signed-in request.
+
+  <Tabs items={["Node.js", "Cloudflare Workers", "Bun"]}>
+    <Tab>
+      ```npm
+      npm run dev:node
+      ```
+
+      The server logs `Server is running on http://localhost:3000`. Open [`http://localhost:3000/`](http://localhost:3000/) to confirm the app returns `{"ok":true}`. When signed out, `/protected` and `/user` return `401`.
+
+      To test a signed-in request, run:
+
+      ```sh {{ filename: 'terminal' }}
+      curl -i http://localhost:3000/protected -H 'Authorization: Bearer <session_token>'
+      curl -i http://localhost:3000/user -H 'Authorization: Bearer <session_token>'
+      ```
+
+      Both routes return `200` with the user's ID. The `/user` route also verifies Backend API access.
+
+      To run without watch mode, compile the app to `dist/` and start it:
+
+      ```npm
+      npm run build
+      npm run start
+      ```
+    </Tab>
+
+    <Tab>
+      ```npm
+      npm run dev:workers
+      ```
+
+      Open [`http://localhost:8787/`](http://localhost:8787/) to confirm the Worker returns `{"ok":true}`. When signed out, `/protected` and `/user` return `401`.
+
+      To test a signed-in request, run:
+
+      ```sh {{ filename: 'terminal' }}
+      curl -i http://localhost:8787/protected -H 'Authorization: Bearer <session_token>'
+      curl -i http://localhost:8787/user -H 'Authorization: Bearer <session_token>'
+      ```
+
+      Both routes return `200` with the user's ID. The `/user` route also verifies Backend API access.
+    </Tab>
+
+    <Tab>
+      ```npm
+      npm run dev:bun
+      ```
+
+      Bun logs `Started development server: http://localhost:3000`. Open [`http://localhost:3000/`](http://localhost:3000/) to confirm the app returns `{"ok":true}`. When signed out, `/protected` and `/user` return `401`.
+
+      To test a signed-in request, run:
+
+      ```sh {{ filename: 'terminal' }}
+      curl -i http://localhost:3000/protected -H 'Authorization: Bearer <session_token>'
+      curl -i http://localhost:3000/user -H 'Authorization: Bearer <session_token>'
+      ```
+
+      Both routes return `200` with the user's ID. The `/user` route also verifies Backend API access.
+    </Tab>
+  </Tabs>
+
+  ## Deploy to Cloudflare Workers (optional)
+
+  Complete the **Cloudflare Workers** tab in [Configure the runtimes](#configure-the-runtimes) if you haven't already. Then deploy the code and add the keys as [Cloudflare Worker secrets](https://developers.cloudflare.com/workers/configuration/secrets/). The first deployment can't serve requests until you add both keys.
+
+  ```sh {{ filename: 'terminal' }}
+  npm run deploy
+  npx wrangler secret put CLERK_SECRET_KEY
+  npx wrangler secret put CLERK_PUBLISHABLE_KEY
+  ```
+
+  Wrangler prompts for each value and deploys an updated version of the Worker. Open the `workers.dev` URL that Wrangler prints to try the same routes.
+
+  ## Verify Clerk webhooks (optional)
+
+  Clerk sends webhooks from its servers, so your endpoint needs a public URL. Use your deployed Worker, or [expose your local server through a public tunnel](/docs/guides/development/webhooks/debugging).
+
+  In the Clerk Dashboard, create an endpoint on the [**Webhooks**](https://dashboard.clerk.com/~/webhooks) page at your public `/webhooks/clerk` URL and copy its signing secret. Set `CLERK_WEBHOOK_SIGNING_SECRET` to that value in `.env` for local development, then restart the server. For a deployed Worker, run `npx wrangler secret put CLERK_WEBHOOK_SIGNING_SECRET`.
+
+  Then import `verifyWebhook()`, add the optional binding, and add the webhook route to `src/app.ts`:
+
+  ```ts {{ filename: 'src/app.ts', mark: [3, 8, [30, 38]], collapsible: true }}
+  import { Hono } from 'hono'
+  import { clerkMiddleware, getAuth } from '@clerk/hono'
+  import { verifyWebhook } from '@clerk/hono/webhooks'
+
+  type Bindings = {
+    CLERK_PUBLISHABLE_KEY: string
+    CLERK_SECRET_KEY: string
+    CLERK_WEBHOOK_SIGNING_SECRET?: string
+  }
+
+  const app = new Hono<{ Bindings: Bindings }>()
+
+  app.use('*', clerkMiddleware())
+
+  app.get('/', (c) => c.json({ ok: true }))
+
+  app.get('/protected', (c) => {
+    const { userId } = getAuth(c)
+    return userId ? c.json({ userId }) : c.json({ error: 'Unauthorized' }, 401)
+  })
+
+  app.get('/user', async (c) => {
+    const { userId } = getAuth(c)
+    if (!userId) return c.json({ error: 'Unauthorized' }, 401)
+
+    const user = await c.get('clerk').users.getUser(userId)
+    return c.json({ userId: user.id })
+  })
+
+  app.post('/webhooks/clerk', async (c) => {
+    try {
+      const event = await verifyWebhook(c)
+      return c.json({ received: event.type })
+    } catch (err) {
+      console.error(err)
+      return c.json({ error: 'Invalid webhook' }, 400)
+    }
+  })
+
+  export default app
+  ```
+</Steps>
+
+## Next steps
+
+<Include src="_partials/quickstarts/next-steps/backend-sdks" />

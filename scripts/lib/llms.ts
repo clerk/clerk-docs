@@ -19,6 +19,7 @@ const SDK_DISPLAY_NAMES: Record<SDK, string> = {
   ios: 'iOS',
   expressjs: 'Express',
   fastify: 'Fastify',
+  hono: 'Hono',
   'react-router': 'React Router',
   'tanstack-react-start': 'TanStack React Start',
   go: 'Go',

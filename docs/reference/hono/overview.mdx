@@ -1,0 +1,40 @@
+---
+title: Clerk Hono SDK
+description: The Clerk Hono SDK provides a powerful set of tools and utilities to seamlessly integrate authentication, user management, and Organization management into your Hono application.
+sdk: hono
+---
+
+The Clerk Hono SDK provides a powerful set of tools and utilities to seamlessly integrate authentication, user management, and Organization management into your Hono application. Refer to the [quickstart](/docs/hono/getting-started/quickstart) to get started.
+
+## `clerkMiddleware()`
+
+The `clerkMiddleware()` middleware authenticates incoming requests and makes the [`Auth` object](/docs/reference/backend/types/auth-object) available from the Hono context through `getAuth(c)`. It also adds the Clerk Backend API client to the context as `c.get('clerk')`. The middleware does not protect routes by itself. See the [reference doc](/docs/reference/hono/clerk-middleware) for more information.
+
+## `getAuth()`
+
+The `getAuth(c)` helper retrieves authentication state from the Hono context after `clerkMiddleware()` runs. It returns the [`Auth` object](/docs/reference/backend/types/auth-object), which includes information like the user's ID, session ID, and Organization ID. It's also useful for protecting routes. See the [reference doc](/docs/reference/hono/get-auth) for more information.
+
+## Backend API client
+
+After `clerkMiddleware()` runs, use `c.get('clerk')` to access the [Clerk Backend API client](/docs/reference/backend/overview) from the Hono context.
+
+### Example: Use the Backend API client to get a user's information
+
+The following example uses `getAuth(c)` to require a signed-in user. It passes the user's ID to [`users.getUser()`](/docs/reference/backend/user/get-user) and returns information from the user's [Backend `User` object](/docs/reference/backend/types/backend-user). Signed-out requests receive a `401` response.
+
+```ts
+import { clerkMiddleware, getAuth } from '@clerk/hono'
+import { Hono } from 'hono'
+
+const app = new Hono()
+
+app.use('*', clerkMiddleware())
+
+app.get('/user', async (c) => {
+  const { userId } = getAuth(c)
+  if (!userId) return c.json({ error: 'Unauthorized' }, 401)
+
+  const user = await c.get('clerk').users.getUser(userId)
+  return c.json({ id: user.id, firstName: user.firstName })
+})
+```

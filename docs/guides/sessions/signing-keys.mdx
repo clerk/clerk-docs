@@ -1,0 +1,278 @@
+---
+title: Signing keys and key rotation
+description: Learn how Clerk signs tokens with your instance's signing key, and how to switch from an RSA-2048 key to an RSA-3072 key.
+---
+
+Clerk signs the tokens it issues for your instance with the instance's signing key. You can switch that key from RSA-2048 to RSA-3072 on the [**API keys**](https://dashboard.clerk.com/~/api-keys) page in the Clerk Dashboard. During the switch, your instance has more than one signing key, and both keys verify tokens.
+
+A 3072-bit RSA key gives your tokens more security margin. To learn how Clerk prepares for post-quantum cryptography, see [Post-quantum cryptography](/docs/guides/how-clerk-works/security/post-quantum-cryptography).
+
+<If is="llm">
+  <Include src="_partials/ai/plugin-agent-setup" />
+
+  To check the size of your instance's signing keys, follow the [Check the key size](#check-the-key-size) section.
+</If>
+
+> [!NOTE]
+> If your backend verifies tokens with your [JWKS URL](!jwks-url), or with a Clerk SDK and your [Secret Key](!secret-key), you don't need to change your verifier configuration. Select **Switch to RSA-3072** on the **API keys** page. Replace long-lived M2M and JWT template tokens before the old key is revoked.
+>
+> If your backend or a service you use pins a public key, such as in the `jwtKey` option or the `CLERK_JWT_KEY` environment variable, read [Apps that pin a public key](#apps-that-pin-a-public-key) before you switch.
+
+## Prepare your app with a coding agent
+
+A coding agent can check whether your app pins a public key, compare its Clerk SDK versions with the minimums, and propose the changes your app needs. Give the following prompt to a coding agent that runs in your app's repository. The switch dialog in the Clerk Dashboard has a similar prompt under **Copy prompt**.
+
+<Prompt
+  variant="banner"
+  src="prompts/signing-key-rotation-check.md"
+  title="Prepare your app for a signing key switch"
+  output="inline"
+  deeplink={false}
+/>
+
+## Signing keys and algorithms
+
+Clerk signs these tokens with your instance's signing key:
+
+- [Session tokens](/docs/guides/sessions/session-tokens)
+- [Machine-to-machine (M2M) tokens](/docs/guides/development/machine-auth/m2m-tokens) in JWT format
+- Tokens from [JWT templates](/docs/guides/sessions/jwt-templates), unless the template uses a custom signing key
+- [OAuth access tokens](!oauth-access-token) in JWT format, and OpenID Connect (OIDC) ID tokens that Clerk issues as an [OAuth or OIDC provider](/docs/guides/configure/auth-strategies/oauth/how-clerk-implements-oauth)
+
+Opaque M2M tokens and opaque OAuth access tokens aren't signed with the signing key, so the switch doesn't affect them. To learn about the two formats, see [Token formats](/docs/guides/development/machine-auth/token-formats).
+
+All of these token types switch to the new key together. You can't switch one token type at a time.
+
+Clerk signs tokens with the RS256 algorithm, which is an RSA signature with a SHA-256 hash. The algorithm stays RS256 when you switch. Only the key size changes, from 2048 bits to 3072 bits.
+
+Your instance's public keys are in its JSON Web Key Set (JWKS), which your [JWKS URL](!jwks-url) serves. Each token has a `kid` (key ID) header that names the key that signed it. A verifier uses the `kid` to pick the matching public key from the JWKS.
+
+Each instance has its own signing keys. Your development and production instances switch separately, and each has its own new public key.
+
+## Rotation at a glance
+
+The following table shows each stage of a key rotation.
+
+| Stage | What happens | What you do |
+| - | - | - |
+| Before the switch | Your JWKS lists both public keys. The new RSA-3072 key shows as **Inactive** in the Clerk Dashboard, and the notification bell shows **Sign tokens with a stronger RSA-3072 key**. | Prepare your app, then switch. |
+| After the switch | RSA-3072 signs new tokens. RSA-2048 becomes **Retired** and still verifies tokens for 30 days. | Check your app, and roll back if something fails. Remove the old key from pinned configuration once its long-lived tokens expire. |
+| Revocation | Clerk revokes RSA-2048 30 days after the switch, or sooner if you revoke it. The key leaves the JWKS. Verifiers stop accepting it once they refresh the JWKS. | Nothing, if no pinned configuration still lists the old key. |
+
+Only members who can manage API keys can switch, roll back, or revoke a key. These actions need the `secrets:manage` permission. The notification also needs permission to manage the instance's configuration.
+
+## Key statuses
+
+Each key in the **Signing keys** card on the **API keys** page has one of these statuses:
+
+| Status | Signs new tokens | Verifies tokens | In the JWKS | Actions available |
+| - | - | - | - | - |
+| **Active** | Yes | Yes | Yes | View the public key |
+| **Inactive** | No | Yes | Yes | View the public key. Switch to this key. |
+| **Retired** | No | Yes | Yes | View the public key. Roll back to this key. Revoke this key. |
+| Revoked | No | No | No | None |
+
+While a revocation is scheduled, the **Retired** badge shows **Revokes in** and the time left. A revoke is permanent.
+
+To see a key's public key, select the eye icon next to the key.
+
+## Apps that use the JWKS URL
+
+Most apps verify tokens through the JWKS URL or a Clerk SDK, and need no changes. Your app is in this group if all of the following are true:
+
+- Your code doesn't pass `jwtKey` to a Clerk SDK.
+- No environment variable ending in `CLERK_JWT_KEY` is set, such as `CLERK_JWT_KEY` or `NUXT_CLERK_JWT_KEY`.
+- Gateways, custom verifiers, and third-party services that verify Clerk tokens read your [JWKS URL](!jwks-url).
+
+Without a pinned key, a Clerk SDK fetches your instance's JWKS from the Clerk Backend API with your [Secret Key](!secret-key). The JWKS lists both keys during the switch, so tokens from either key verify. Every `@clerk/backend` version from 1.0.0 on verifies tokens this way, so you don't need to update your SDK.
+
+Tokens grow by about 170 characters after the switch. If you add custom claims to your session token, check that the token stays within the [4KB cookie size limit](/docs/guides/sessions/session-tokens#size-limitations).
+
+## Apps that pin a public key
+
+This section is for you if anything verifies Clerk tokens with a copied public key instead of the JWKS URL:
+
+- The `jwtKey` option of a Clerk SDK
+- An environment variable ending in `CLERK_JWT_KEY`, such as `CLERK_JWT_KEY` or `NUXT_CLERK_JWT_KEY`
+- An API gateway or a third-party service that pins a public key
+- A custom verifier, or a service in another language
+
+A pinned key accepts only tokens signed with that key. Before you switch, set both the current public key and the new public key, so your app accepts tokens signed with either key.
+
+### SDK minimums for pinned keys
+
+Only apps that pin a key need a minimum SDK version. The installed `@clerk/backend` version decides whether your app accepts more than one pinned key. It needs `@clerk/backend` 3.38.0 or later on Core 3, or 2.36.0 or later on Core 2. `@clerk/backend` 1.x has no release that accepts more than one key. On 1.x, upgrade, or remove the pinned key and verify tokens with your Secret Key instead.
+
+The following table lists the first release of each framework SDK that installs a `@clerk/backend` version that meets the minimum.
+
+| Package | Core 3 | Core 2 |
+| - | - | - |
+| `@clerk/backend` | 3.38.0 | 2.36.0 |
+| `@clerk/nextjs` | 7.13.0 | 6.39.12 |
+| `@clerk/express` | 2.1.107 | 1.7.88 |
+| `@clerk/fastify` | 3.1.117 | 2.6.40 |
+| `@clerk/react-router` | 3.7.19 | 2.4.22 |
+| `@clerk/tanstack-react-start` | 1.7.30 | 0.29.20 |
+| `@clerk/astro` | 4.1.42 | 2.17.21 |
+| `@clerk/nuxt` | 3.1.42 | 1.13.38 |
+| `@clerk/hono` | 1.0.4 | none |
+| `@clerk/remix` | none | 4.13.55 |
+
+To check which `@clerk/backend` version your lockfile resolves to, run the command for your package manager:
+
+<CodeBlockTabs type="installer" options={["npm", "pnpm", "yarn", "bun"]}>
+  ```sh {{ filename: 'terminal' }}
+  npm ls @clerk/backend --all
+  ```
+
+  ```sh {{ filename: 'terminal' }}
+  pnpm why @clerk/backend
+  ```
+
+  ```sh {{ filename: 'terminal' }}
+  yarn why @clerk/backend
+  ```
+
+  ```sh {{ filename: 'terminal' }}
+  bun pm ls --all | grep @clerk/backend
+  ```
+</CodeBlockTabs>
+
+Update `@clerk/backend`, or the SDK that installs it, in every service before you add a second key. Earlier versions read only one key.
+
+### Set both keys
+
+To get the new public key, in the Clerk Dashboard, navigate to the [**API keys**](https://dashboard.clerk.com/~/api-keys) page. In the **Signing keys** card, select **Switch to RSA-3072**, then select **With a pinned public key or an external verifier**. Copy the key from the **New RSA-3072 public key** field.
+
+Each instance has its own signing keys. A backend that pins the production instance's key needs the production instance's new key, not the development instance's key.
+
+The SDK accepts a token if any of the keys verifies it, and skips an entry that isn't a valid public key. If no entry is a valid public key, the SDK rejects every token and doesn't fall back to your instance's JWKS.
+
+To set more than one key in `jwtKey`, pass an array of keys. The following example passes the current and the new public key to `clerkMiddleware()` in Next.js. `CURRENT_PUBLIC_KEY` is the Privacy-Enhanced Mail (PEM) public key your instance signs with now, and `NEW_PUBLIC_KEY` is the PEM public key of the RSA-3072 key.
+
+```ts {{ filename: 'proxy.ts' }}
+import { clerkMiddleware } from '@clerk/nextjs/server'
+
+export default clerkMiddleware({
+  jwtKey: [process.env.CURRENT_PUBLIC_KEY!, process.env.NEW_PUBLIC_KEY!],
+})
+```
+
+To set more than one key in an environment variable ending in `CLERK_JWT_KEY`, separate the keys with a comma. The following example sets both keys in `CLERK_JWT_KEY`. Each `...` stands for the rest of a PEM public key.
+
+```env {{ filename: '.env' }}
+CLERK_JWT_KEY="-----BEGIN PUBLIC KEY-----...-----END PUBLIC KEY-----,-----BEGIN PUBLIC KEY-----...-----END PUBLIC KEY-----"
+```
+
+Write each key in the comma-separated value in one of these forms:
+
+- A PEM with its line breaks inside the quotes
+- One line, with `\n` in place of each line break
+- Only the base64 body between the `BEGIN` and `END` lines
+
+Loaders that don't support multi-line values, such as Docker's `--env-file`, need the one-line form.
+
+Some SDKs have their own rules:
+
+- `@clerk/nextjs` doesn't read `CLERK_JWT_KEY`. Pass the keys to `jwtKey` in `clerkMiddleware()`. `jwtKey` also accepts a comma-separated string.
+- In `@clerk/react-router` and `@clerk/tanstack-react-start`, the `jwtKey` option of `clerkMiddleware()` accepts only a string. Separate the keys with commas in `jwtKey` or `CLERK_JWT_KEY`. `authenticateRequest()` and `verifyToken()` also accept an array of keys.
+- `@clerk/nuxt` reads `NUXT_CLERK_JWT_KEY`.
+
+### Redeploy and check other verifiers
+
+After you set both keys, redeploy every environment that uses this Clerk instance. Each environment that uses a different instance needs that instance's keys.
+
+If a service in another language verifies Clerk tokens with a pinned public key, check that its JWT library accepts a 3072-bit RSA key and more than one key. Gateways and third-party services that pin a key need both keys too.
+
+### Remove the old key
+
+Remove the old key from your pinned configuration once long-lived tokens it signed have expired, no later than the revoke. Long-lived tokens include M2M tokens and tokens from JWT templates with long lifetimes. M2M tokens don't expire by default. If an M2M token in JWT format must outlive the revoke, create a new token after the switch and replace the old one before the revoke. Remove it from `jwtKey`, `CLERK_JWT_KEY`, and every other place that pins it.
+
+Don't leave the old key pinned after the revoke. A pinned key keeps accepting tokens signed with it, even after Clerk revokes it.
+
+## Switch to RSA-3072
+
+Each instance switches separately. Switch your development instance first.
+
+<Steps>
+  ### Prepare your app
+
+  If anything pins a public key, set both keys and redeploy, as [Apps that pin a public key](#apps-that-pin-a-public-key) describes. Apps that use the JWKS URL need no changes.
+
+  ### Switch your development instance
+
+  In the Clerk Dashboard, on the [**API keys**](https://dashboard.clerk.com/~/api-keys) page of your development instance, select **Switch to RSA-3072** in the **Signing keys** card, then follow the dialog. Then [check your app](#check-your-app).
+
+  ### Switch your production instance
+
+  Repeat the switch on your production instance, then check your app again.
+</Steps>
+
+## After the switch
+
+### Check your app
+
+Right after the switch, check that your app accepts tokens signed with the new key:
+
+- Sign out, sign in again, and load a page that your backend protects.
+- If you use M2M tokens, JWT templates, or Clerk as an OAuth provider, get a new token and call a service that verifies it.
+- Check your backend logs for `token-invalid-signature` errors.
+
+If a check fails, [roll back](#roll-back), then follow [Troubleshooting](#troubleshooting).
+
+### Automatic revoke after 30 days
+
+Clerk revokes the old key automatically 30 days after you switch. While the revocation is scheduled, the badge shows **Revokes in** and the time left, instead of **Retired**.
+
+In the last 3 days before the revoke, the RSA-2048 row in the **Signing keys** card shows a reminder: "The RSA-2048 key is revoked on `<date>`. Remove it from any pinned configuration." By then, follow [Remove the old key](#remove-the-old-key).
+
+### Revoke the old key manually
+
+You don't need to wait 30 days. To revoke the old key sooner, in the **Signing keys** card, select the revoke icon next to the old key. Before you revoke:
+
+- Remove this key from any pinned configuration (`jwtKey`, `CLERK_JWT_KEY`) and from external verifiers, such as an API gateway or a third-party service that verifies Clerk tokens with a pinned public key.
+- Ensure long-lived tokens it signed have expired, such as M2M tokens or JWT templates with long lifetimes.
+
+Revoking is permanent, and you can't roll back. Tokens signed with this key stop verifying once verifiers refresh the JWKS. Clerk SDKs cache the JWKS for up to 5 minutes. A pinned key keeps accepting these tokens until you remove it.
+
+### Roll back
+
+If something fails, you can roll back to RSA-2048 until it's revoked. If you already removed the old key from a pinned configuration, add it back and redeploy first. Then, in the **Signing keys** card, select **Roll back**, then select **Roll back to RSA-2048**. A roll back does the following:
+
+- RSA-2048 signs new tokens again, and Clerk cancels its scheduled revocation.
+- The newer key stays in your JWKS as **Inactive**, so tokens it already signed keep working.
+- You can switch to the newer key again later.
+
+## Check the key size
+
+Count the characters in `n` for each key in your instance's JWKS. A value of 512 characters is a 3072-bit key, and 342 characters is a 2048-bit key.
+
+To check without signing in, fetch your instance's public JWKS. Replace `<jwks_url>` with your instance's [JWKS URL](!jwks-url).
+
+```sh {{ filename: 'terminal' }}
+curl -s '<jwks_url>' | jq '.keys[] | {kid, n_length: (.n | length)}'
+```
+
+To check with the Clerk CLI, sign in, then fetch the JWKS for an application and instance. Replace `<application_id>` with your application's ID.
+
+```sh {{ filename: 'terminal' }}
+npx -y clerk@latest auth login
+npx -y clerk@latest api /jwks --app <application_id> --instance prod
+```
+
+## Troubleshooting
+
+### `token-invalid-signature` or users signed out after the switch
+
+If verification fails with `token-invalid-signature`, or signed-in users are treated as signed out after the switch, a verifier doesn't accept the new key.
+
+1. Roll back first. In the **Signing keys** card, select **Roll back**, then confirm with **Roll back to RSA-2048**. RSA-2048 signs new tokens again. You can roll back only until the old key is revoked.
+1. Check the installed `@clerk/backend` version against the [SDK minimums](#sdk-minimums-for-pinned-keys).
+1. Check that every pinned configuration has both keys, and that every environment is redeployed. See [Set both keys](#set-both-keys).
+1. Switch again.
+
+A roll back doesn't fix tokens already signed with RSA-3072. Those tokens stay valid, and they fail on any verifier without the new key until they expire. This matters for long-lived M2M tokens and tokens from JWT templates with long lifetimes.
+
+### Cookie too large after the switch
+
+Tokens signed with RSA-3072 are about 170 characters longer. If your session token has large custom claims, the cookie can exceed the 4KB limit. Move large claims out of the token, as [Size limitations](/docs/guides/sessions/session-tokens#size-limitations) describes.

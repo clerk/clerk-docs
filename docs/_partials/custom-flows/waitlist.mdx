@@ -348,3 +348,259 @@
   }
   ```
 </If>
+
+<If sdk="js-frontend">
+  <CodeBlockTabs options={["index.html", "main.js"]}>
+    ```html {{ filename: 'index.html', collapsible: true }}
+    <!doctype html>
+    <html lang="en">
+      <head>
+        <meta charset="UTF-8" />
+        <link rel="icon" type="image/svg+xml" href="/clerk.svg" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>Clerk + JavaScript App</title>
+      </head>
+
+      <body>
+        <div id="success-message" style="display: none">
+          <h1>Successfully joined the waitlist!</h1>
+          <p>We'll notify you when you're approved.</p>
+        </div>
+
+        <div id="waitlist-form-container">
+          <h1>Join the Waitlist</h1>
+          <form id="waitlist-form">
+            <label for="email">Email address</label>
+            <input id="email" name="emailAddress" type="email" required />
+            <p id="error" role="alert" style="color: red"></p>
+            <button id="submit-button" type="submit" disabled>Join Waitlist</button>
+          </form>
+        </div>
+
+        <script type="module" src="main.js" async crossorigin="anonymous"></script>
+      </body>
+    </html>
+    ```
+
+    ```js {{ filename: 'main.js', collapsible: true }}
+    import { Clerk } from '@clerk/clerk-js'
+
+    const pubKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY
+
+    const clerk = new Clerk(pubKey)
+
+    const successMessage = document.getElementById('success-message')
+    const formContainer = document.getElementById('waitlist-form-container')
+    const form = document.getElementById('waitlist-form')
+    const errorElement = document.getElementById('error')
+    const submitButton = document.getElementById('submit-button')
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault()
+      if (!clerk.loaded || submitButton.disabled) return
+
+      const emailAddress = new FormData(form).get('emailAddress')
+      if (typeof emailAddress !== 'string') return
+
+      errorElement.textContent = ''
+      submitButton.disabled = true
+      try {
+        const waitlist = await clerk.joinWaitlist({ emailAddress })
+        if (!waitlist.id) {
+          errorElement.textContent = 'Failed to join waitlist'
+          return
+        }
+
+        successMessage.style.display = 'block'
+        formContainer.style.display = 'none'
+      } catch (error) {
+        errorElement.textContent = error.errors?.[0]?.longMessage || 'Failed to join waitlist'
+      } finally {
+        submitButton.disabled = false
+      }
+    })
+
+    await clerk.load()
+    submitButton.disabled = false
+    ```
+  </CodeBlockTabs>
+</If>
+
+<If sdk="vue">
+  ```vue {{ filename: 'src/WaitlistForm.vue' }}
+  <script setup lang="ts">
+  import { useClerk } from '@clerk/vue'
+  import { isClerkAPIResponseError } from '@clerk/vue/errors'
+  import { ref } from 'vue'
+
+  const clerk = useClerk()
+  const emailAddress = ref('')
+  const error = ref('')
+  const success = ref(false)
+  const isSubmitting = ref(false)
+
+  async function handleSubmit() {
+    error.value = ''
+    const clerkInstance = clerk.value
+    if (!clerkInstance?.loaded) {
+      error.value = 'Clerk is still loading'
+      return
+    }
+
+    isSubmitting.value = true
+    try {
+      const waitlist = await clerkInstance.joinWaitlist({ emailAddress: emailAddress.value })
+      if (!waitlist?.id) {
+        error.value = 'Failed to join waitlist'
+        return
+      }
+
+      success.value = true
+    } catch (err) {
+      error.value = isClerkAPIResponseError(err)
+        ? err.errors[0]?.longMessage || 'Failed to join waitlist'
+        : 'Failed to join waitlist'
+    } finally {
+      isSubmitting.value = false
+    }
+  }
+  </script>
+
+  <template>
+    <div v-if="success">
+      <h1>Successfully joined the waitlist!</h1>
+      <p>We'll notify you when you're approved.</p>
+    </div>
+    <form v-else @submit.prevent="handleSubmit">
+      <h1>Join the Waitlist</h1>
+      <label for="email">Email address</label>
+      <input id="email" v-model="emailAddress" name="emailAddress" type="email" required />
+      <p v-if="error" role="alert">{{ error }}</p>
+      <button type="submit" :disabled="!clerk?.loaded || isSubmitting">
+        {{ isSubmitting ? 'Submitting...' : 'Join Waitlist' }}
+      </button>
+    </form>
+  </template>
+  ```
+</If>
+
+<If sdk="nuxt">
+  ```vue {{ filename: 'app/pages/waitlist.vue' }}
+  <script setup lang="ts">
+  import { useClerk } from '@clerk/nuxt/composables'
+  import { isClerkAPIResponseError } from '@clerk/nuxt/errors'
+  import { ref } from 'vue'
+
+  const clerk = useClerk()
+  const emailAddress = ref('')
+  const error = ref('')
+  const success = ref(false)
+  const isSubmitting = ref(false)
+
+  async function handleSubmit() {
+    error.value = ''
+    const clerkInstance = clerk.value
+    if (!clerkInstance?.loaded) {
+      error.value = 'Clerk is still loading'
+      return
+    }
+
+    isSubmitting.value = true
+    try {
+      const waitlist = await clerkInstance.joinWaitlist({ emailAddress: emailAddress.value })
+      if (!waitlist?.id) {
+        error.value = 'Failed to join waitlist'
+        return
+      }
+
+      success.value = true
+    } catch (err) {
+      error.value = isClerkAPIResponseError(err)
+        ? err.errors[0]?.longMessage || 'Failed to join waitlist'
+        : 'Failed to join waitlist'
+    } finally {
+      isSubmitting.value = false
+    }
+  }
+  </script>
+
+  <template>
+    <div v-if="success">
+      <h1>Successfully joined the waitlist!</h1>
+      <p>We'll notify you when you're approved.</p>
+    </div>
+    <form v-else @submit.prevent="handleSubmit">
+      <h1>Join the Waitlist</h1>
+      <label for="email">Email address</label>
+      <input id="email" v-model="emailAddress" name="emailAddress" type="email" required />
+      <p v-if="error" role="alert">{{ error }}</p>
+      <button type="submit" :disabled="!clerk?.loaded || isSubmitting">
+        {{ isSubmitting ? 'Submitting...' : 'Join Waitlist' }}
+      </button>
+    </form>
+  </template>
+  ```
+</If>
+
+<If sdk="astro">
+  ```astro {{ filename: 'src/pages/waitlist.astro' }}
+  <div id="success-message" hidden>
+    <h1>Successfully joined the waitlist!</h1>
+    <p>We'll notify you when you're approved.</p>
+  </div>
+
+  <form id="waitlist-form">
+    <h1>Join the Waitlist</h1>
+    <label for="email">Email address</label>
+    <input id="email" name="emailAddress" type="email" required />
+    <p id="error" role="alert"></p>
+    <button id="submit-button" type="submit" disabled>Join Waitlist</button>
+  </form>
+
+  <script>
+    import { $clerkStore, $isLoadedStore } from '@clerk/astro/client'
+    import type { ClerkAPIResponseError } from '@clerk/astro/types'
+
+    const form = document.querySelector<HTMLFormElement>('#waitlist-form')!
+    const successMessage = document.querySelector<HTMLElement>('#success-message')!
+    const errorElement = document.querySelector<HTMLElement>('#error')!
+    const submitButton = document.querySelector<HTMLButtonElement>('#submit-button')!
+
+    $isLoadedStore.subscribe((loaded) => {
+      submitButton.disabled = !loaded
+    })
+
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault()
+      if (submitButton.disabled) return
+      errorElement.textContent = ''
+
+      const clerk = $clerkStore.get()
+      if (!clerk?.loaded) {
+        errorElement.textContent = 'Clerk is still loading'
+        return
+      }
+
+      const emailAddress = new FormData(form).get('emailAddress')
+      if (typeof emailAddress !== 'string') return
+
+      submitButton.disabled = true
+      try {
+        const waitlist = await clerk.joinWaitlist({ emailAddress })
+        if (!waitlist.id) {
+          errorElement.textContent = 'Failed to join waitlist'
+          return
+        }
+
+        form.hidden = true
+        successMessage.hidden = false
+      } catch (err) {
+        const { errors } = err as Partial<ClerkAPIResponseError>
+        errorElement.textContent = errors?.[0]?.longMessage || 'Failed to join waitlist'
+      } finally {
+        submitButton.disabled = !$isLoadedStore.get()
+      }
+    })
+  </script>
+  ```
+</If>

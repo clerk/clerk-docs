@@ -666,7 +666,7 @@ export async function build(config: BuildConfig, store: Store = createBlankStore
         }
 
         // Lifecycle status is stated in two places on purpose: frontmatter renders the page's h1
-        // pill, the manifest renders the sidenav pill — set only when the status should show in the
+        // pill, the manifest renders the sidenav dot — set only when the status should show in the
         // sidebar too. The opt-in means the manifest may omit what the frontmatter states, but never
         // contradict it. Folder-level tags have no doc to compare against (a folder's tag is an
         // editorial statement about the collection) and are handled by the group callback below.

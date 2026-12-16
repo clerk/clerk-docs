@@ -193,7 +193,7 @@ Before committing, validate your changes locally with two complementary checks.
 
 Because warnings don't fail the build, a green build is not the same as a clean one — read the warnings before opening or merging a PR.
 
-**Lint** with `pnpm run lint`. This checks formatting (Prettier), redirects, quickstarts, plain-text status tags (statuses render as pills via the `tag` field and heading components, never as literal text like `(Beta)`), [relative links to Clerk-owned pages](../styleguides/STYLEGUIDE.md#use-consistent-link-targets), and more. Run `pnpm run lint:fix` to apply safe automatic fixes, including rewriting absolute `https://clerk.com/...` links in authored docs prose as relative links.
+**Lint** with `pnpm run lint`. This checks formatting (Prettier), redirects, quickstarts, plain-text status tags (statuses render as pills or sidenav dots via the `tag` field and heading components, never as literal text like `(Beta)`), [relative links to Clerk-owned pages](../styleguides/STYLEGUIDE.md#use-consistent-link-targets), and more. Run `pnpm run lint:fix` to apply safe automatic fixes, including rewriting absolute `https://clerk.com/...` links in authored docs prose as relative links.
 
 Neither check verifies **factual** claims about the external APIs and SDKs the docs describe (endpoints, versions, method signatures, how the reference renders). Verify those against their source repositories — see [`AGENTS.md`](../AGENTS.md) under "Verifying technical claims."
 
@@ -278,7 +278,7 @@ type LinkItem = {
    */
   href: string
   /**
-   * Lifecycle status pill to display next to the item text
+   * Lifecycle status dot to display next to the item text
    *
    * @example 'beta'
    * @example 'deprecated'
@@ -333,7 +333,7 @@ type SubNavItem = {
    */
   items: Nav
   /**
-   * Lifecycle status pill to display next to the item text
+   * Lifecycle status dot to display next to the item text
    *
    * @example 'beta'
    * @example 'deprecated'
@@ -515,7 +515,7 @@ description: Some brief, but effective description of the page's content.
 
 - **`title`** - The title of the page. Used to populate the HTML `<title>` tag and the h1 of the page. Supports markdown, e.g., ``title: '`<SignUp>`'``
 - **`description`** - The description of the page. Used to populate a page's `<meta name="description">` tag
-- **`tag`** - Optional. The page's lifecycle status, in lifecycle order: `experimental`, `beta`, `new`, `legacy`, `deprecated`, `removed`. Renders a status pill next to the page's h1 and adds a parenthesized suffix in the `.md` output. Prefer this over inline `(beta)` / `(deprecated)` in the title itself. The sidenav pill is separate: it comes from the `tag` field on the page's entry in `manifest.json`, so set both when a page's status should show in the sidebar too. The build fails when a manifest entry's `tag` or `maintainer` disagrees with the page's frontmatter — the manifest may omit a status the frontmatter states, but never contradict it. Folder-level tags are exempt (a folder's tag is an editorial statement about the collection, with no single doc to compare against).
+- **`tag`** - Optional. The page's lifecycle status, in lifecycle order: `experimental`, `beta`, `new`, `legacy`, `deprecated`, `removed`. Renders a status pill next to the page's h1 and adds a parenthesized suffix in the `.md` output. Prefer this over inline `(beta)` / `(deprecated)` in the title itself. The sidenav dot is separate: it comes from the `tag` field on the page's entry in `manifest.json`, so set both when a page's status should show in the sidenav too. The build fails when a manifest entry's `tag` or `maintainer` disagrees with the page's frontmatter — the manifest may omit a status the frontmatter states, but never contradict it. Folder-level tags are exempt (a folder's tag is an editorial statement about the collection, with no single doc to compare against).
 - **`maintainer`** - Optional. Who maintains the thing this page documents: only `community` is valid, and absence means Clerk-maintained. Ownership is separate from lifecycle, so a page can be both community-maintained and in beta (`tag: beta` + `maintainer: community`) — both pills render.
 - **`llmActions`** - Optional. Defaults to `true`. Set to `false` to hide the LLM actions ("Copy as markdown" / "Open in ChatGPT", etc.) that render under the page title. Pages with an `output="replace"` prompt hide them already (see the [`<Prompt />`](#prompt) section).
 
@@ -1895,7 +1895,7 @@ The build does not execute code blocks, and Prettier only checks formatting, so 
 
 When you document a new feature or reference, some conventions are easy to miss because the build can't enforce them. Work through this checklist:
 
-- **Is the feature in beta?** Set `tag: beta` in the page frontmatter, add a `> [!BETA]` callout to the page body (an empty one renders the canonical message), and add the same `"tag"` to the matching `manifest.json` entries so the sidenav pill matches the page. Don't hand-write `(beta)` in titles or create per-feature callout partials. Valid values are defined by the `tag` and `maintainer` enums in [`scripts/lib/schemas.ts`](../scripts/lib/schemas.ts).
+- **Is the feature in beta?** Set `tag: beta` in the page frontmatter, add a `> [!BETA]` callout to the page body (an empty one renders the canonical message), and add the same `"tag"` to the matching `manifest.json` entries so the sidenav dot matches the page. Don't hand-write `(beta)` in titles or create per-feature callout partials. Valid values are defined by the `tag` and `maintainer` enums in [`scripts/lib/schemas.ts`](../scripts/lib/schemas.ts).
 - **Is the feature experimental?** Set `tag: experimental` and add a `> [!EXPERIMENTAL]` callout to the page body (an empty one renders the canonical message). Same shape as beta.
 - **Is it community-maintained?** Set `maintainer: community` (frontmatter and/or manifest) — this is separate from lifecycle, so it composes with `tag: beta` etc.
 - **Are you documenting a new SDK type or interface?** Give it its own page under `/docs/reference/types/<name>` with a matching `manifest.json` entry, rather than documenting it inline within a method reference. These type pages are hand-authored — see [`agent-task.mdx`](../docs/reference/types/agent-task.mdx) for an example. This is distinct from reference content rendered with [`<Typedoc />`](#typedoc-), which is auto-generated from `clerk/javascript`.

@@ -22,7 +22,7 @@ export const errorMessages = {
     manifestTag: string,
     docTag?: string,
   ): string =>
-    `Manifest item "${title}" sets "tag": "${manifestTag}" but ${filePath} ${docTag ? `sets "tag": "${docTag}"` : 'has no "tag"'} in its frontmatter, so the sidenav pill disagrees with the page's h1 pill. Update the manifest "tag" to match the frontmatter, or remove it if the status should no longer show in the sidenav.`,
+    `Manifest item "${title}" sets "tag": "${manifestTag}" but ${filePath} ${docTag ? `sets "tag": "${docTag}"` : 'has no "tag"'} in its frontmatter, so the sidenav dot disagrees with the page's h1 pill. Update the manifest "tag" to match the frontmatter, or remove it if the status should no longer show in the sidenav.`,
   'manifest-maintainer-frontmatter-mismatch': (
     title: string,
     filePath: string,

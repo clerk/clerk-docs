@@ -1,7 +1,7 @@
 // Guards against plain-text status tags drifting back into content. Statuses
-// are rendered by pill components (`<BetaTag />` etc.) driven by frontmatter
-// `tag` / manifest `tag` — never written as literal text. This checks the
-// channels the schema enum can't reach:
+// render as pills (`<BetaTag />` etc., or frontmatter `tag`) or sidenav dots
+// (manifest `tag`) — never written as literal text. This checks the channels
+// the schema enum can't reach:
 //
 //   1. Markdown headings at any depth: `## createOrg() (Beta)`
 //   2. Frontmatter `title` values (rendered as the page h1)
@@ -149,7 +149,9 @@ async function main() {
     for (const problem of problems) {
       console.log(`${problem.location}\n  ${problem.message}\n`)
     }
-    console.log(`❌ ${problems.length} plain-text status tag(s) found. Statuses render as pills, not text.`)
+    console.log(
+      `❌ ${problems.length} plain-text status tag(s) found. Statuses render as pills or sidenav dots, not text.`,
+    )
     process.exitCode = 1
   } else {
     console.log('✅ No plain-text status tags found!')

@@ -1644,7 +1644,7 @@ This is a normal document.`,
       },
       {
         path: './docs/quiet-page.mdx',
-        content: `---\ntitle: Quiet Page\ndescription: Page pill without a sidenav pill, on purpose\ntag: experimental\n---\n\nContent.`,
+        content: `---\ntitle: Quiet Page\ndescription: Page pill without a sidenav dot, on purpose\ntag: experimental\n---\n\nContent.`,
       },
     ])
 
@@ -1692,8 +1692,8 @@ This is a normal document.`,
       }),
     )
 
-    // The shared manifest's pill shows in every SDK view, so every variant the entry can render
-    // has to agree with it — a React reader would see a beta sidenav pill on a graduated page.
+    // The shared manifest's dot shows in every SDK view, so every variant the entry can render
+    // has to agree with it — a React reader would see a beta sidenav dot on a graduated page.
     expect(output).toContain(
       `Manifest item "Quickstart" sets "tag": "beta" but /docs/quickstart.react.mdx has no "tag" in its frontmatter`,
     )
@@ -11067,7 +11067,7 @@ Content for the wrong SDK manifest.`,
 
     // The ios manifest renders the .ios variant, so its frontmatter is the side to agree with —
     // the base doc (the android variant here) has no say.
-    expect(output).not.toContain('sidenav pill disagrees')
+    expect(output).not.toContain('sidenav dot disagrees')
   })
 
   test('an SDK manifest tag disagreeing with that SDK variant frontmatter errors citing the variant file', async () => {

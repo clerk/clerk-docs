@@ -8,13 +8,16 @@ description: Learn how to upgrade your MCP server or client from @clerk/mcp-tool
 > [!IMPORTANT]
 > In 1.0, your MCP server is discoverable by default. A client without an access token can connect and list your tools, resources, resource templates, and prompts, with their names, descriptions, and schemas, the protected ones included. Calling them still needs sign-in. In 0.9, every request without a token got a `401`. To keep that behavior, set `discoverable: false`. See [Choose who can list your server](#choose-who-can-list-your-server).
 
-This guide covers each change you need to move from 0.9 to 1.0. To build a new MCP server on 1.0, see [Build and authenticate an MCP server with Clerk](/docs/guides/ai/mcp/build-mcp-server) instead.
+This guide covers each change you need to move from 0.9 to 1.0, and the [move to `clerkInstrumentHandler()`](#move-to-the-instrumented-handler), which 1.1.0 adds. To build a new MCP server on 1.0, see [Build and authenticate an MCP server with Clerk](/docs/guides/ai/mcp/build-mcp-server) instead.
+
+> [!NOTE]
+> `@clerk/mcp-tools` 1.1.0 deprecates `mcpAuth()`, `withClerkMcpAuth()`, and `streamableHttpHandler()`, and 2.0 will remove them. The Next.js steps in this guide already use the replacement, `clerkInstrumentHandler()`. For Express and Hono, finish this guide, then [move to `clerkInstrumentHandler()`](#move-to-the-instrumented-handler).
 
 ## Choose who can list your server
 
 A 1.0 server is discoverable unless you set `discoverable: false`. Clients, directories, and scanners can see what your server offers before anyone signs in, and a call to a tool, resource, or prompt still gets the `401` challenge that starts sign-in. Protected resource metadata and the [Server Card](/docs/guides/ai/mcp/discovery) are public either way.
 
-If your list of tools is a secret, or your tool descriptions or schemas contain anything a client without an account shouldn't read, add `discoverable: false` to the options you pass to `mcpAuth()` or `withClerkMcpAuth()`. Every request then needs a token, as in 0.9:
+If your list of tools is a secret, or your tool descriptions or schemas contain anything a client without an account shouldn't read, add `discoverable: false` to the options you pass to `clerkInstrumentHandler()` or `mcpAuth()`. Every request then needs a token, as in 0.9:
 
 ```ts
 const mcpAuthOptions = {
@@ -40,15 +43,23 @@ Each auth middleware instance logs a `Clerk warning:` on its first audience reje
 
 ## Update dependencies
 
-1.0 raises the minimum versions of the Clerk SDKs it uses to verify tokens. It also makes the MCP SDK and `zod` optional peers:
+1.0 raises the minimum versions of the Clerk SDKs it uses to verify tokens. It also makes the MCP SDK an optional peer:
 
 - `@clerk/express` 2.1.70, `@clerk/nextjs` 7.9.5, and `@clerk/backend` 3.19.0 are the new minimums. Earlier versions let opaque access tokens, and JWT access tokens without an `aud` claim, pass the audience check.
-- `@modelcontextprotocol/sdk` and `zod` are optional peers. List them in your own dependencies if you import the SDK or use `@clerk/mcp-tools/tools`.
+- `@modelcontextprotocol/sdk` is an optional peer. List it in your own dependencies if you import it.
 - `@modelcontextprotocol/sdk` 1.32.0 and `@modelcontextprotocol/server` 2.3.0 are the new minimums, for upstream security fixes ([GHSA-jm63-cq47-j5jp](https://github.com/advisories/GHSA-jm63-cq47-j5jp), [GHSA-46jr-4wx8-v453](https://github.com/advisories/GHSA-46jr-4wx8-v453), and [GHSA-rvq5-wwqv-78pq](https://github.com/advisories/GHSA-rvq5-wwqv-78pq) affect `@modelcontextprotocol/server` 2.0.0 up to 2.3.0).
 
 Run the command for your framework:
 
-<Tabs items={["Express", "Hono", "Next.js"]}>
+<Tabs items={["Next.js", "Express", "Hono"]}>
+  <Tab>
+    The Next.js adapter now runs on `mcp-handler` 2.x and `@modelcontextprotocol/server` 2.x, instead of `@vercel/mcp-adapter`.
+
+    ```npm
+    npm install @clerk/mcp-tools@^1.2.0 @clerk/nextjs@^7.9.5 mcp-handler@^2.0.0 @modelcontextprotocol/server@^2.3.0 zod@^4.2
+    ```
+  </Tab>
+
   <Tab>
     ```npm
     npm install @clerk/mcp-tools@^1.0.0 @clerk/express@^2.1.70 @modelcontextprotocol/sdk@^1.32.0
@@ -62,23 +73,51 @@ Run the command for your framework:
     npm install @clerk/mcp-tools@^1.0.0 @clerk/backend@^3.19.0 @modelcontextprotocol/sdk@^1.32.0
     ```
   </Tab>
-
-  <Tab>
-    The Next.js adapter now runs on `mcp-handler` 2.x and `@modelcontextprotocol/server` 2.x, instead of `@vercel/mcp-adapter`.
-
-    ```npm
-    npm install @clerk/mcp-tools@^1.0.0 @clerk/nextjs@^7.9.5 mcp-handler@^2.0.0 @modelcontextprotocol/server@^2.3.0 zod
-    ```
-  </Tab>
 </Tabs>
 
-If you use the prebuilt tools in `@clerk/mcp-tools/tools`, also install `zod` 3.25 or later.
+If you use the prebuilt tools in `@clerk/mcp-tools/tools`, also install `zod@^4.2`, on MCP SDK 1.x too. `@clerk/mcp-tools` 1.1.0 and later depend on that version. With an earlier `zod`, your project has two copies, and the tools' input schemas don't type-check.
 
 ## Update your server
 
-`mcpAuth()` in Express and Hono, `withClerkMcpAuth()` in Next.js, and `protectedResourceMetadataHandler()` in all three take the same options object. Define the options once and pass them to both. That way, the metadata's `resource` is the `resourceUrl` that the auth middleware checks, and its `scopes_supported` lists your `requiredScopes`. A token missing any scope in `requiredScopes` gets a `403` `insufficient_scope` challenge.
+`mcpAuth()` in Express and Hono, `clerkInstrumentHandler()` in Next.js, and `protectedResourceMetadataHandler()` in all three take the same options object. Define the options once and pass them to both. That way, the metadata's `resource` is the `resourceUrl` that the auth middleware checks, and its `scopes_supported` lists your `requiredScopes`. A token missing any scope in `requiredScopes` gets a `403` `insufficient_scope` challenge.
 
-<Tabs items={["Express", "Hono", "Next.js"]}>
+<Tabs items={["Next.js", "Express", "Hono"]}>
+  <Tab>
+    The following example shows the changes to a Next.js MCP route. `clerkInstrumentHandler()` from `@clerk/mcp-tools/next` replaces `experimental_withMcpAuth` from `@vercel/mcp-adapter` and `verifyClerkToken`. It takes the route handler and an options object instead of a verifier function. It verifies tokens with `clerkClient` from `@clerk/nextjs/server`. Move the options to a shared module, such as `lib/mcp.ts`, so the metadata route can import them too.
+
+    ```diff {{ filename: 'app/mcp/route.ts' }}
+    - import { verifyClerkToken } from '@clerk/mcp-tools/next'
+    - import { auth } from '@clerk/nextjs/server'
+    - import { createMcpHandler, experimental_withMcpAuth as withMcpAuth } from '@vercel/mcp-adapter'
+    + import { clerkInstrumentHandler, clerkInstrumentServer } from '@clerk/mcp-tools/next'
+    + import { createMcpHandler } from 'mcp-handler'
+    + import { mcpAuthOptions } from '@/lib/mcp'
+
+      const handler = createMcpHandler((server) => {
+    +   clerkInstrumentServer(server)
+        // ...
+      })
+
+    - const authHandler = withMcpAuth(
+    -   handler,
+    -   async (_, token) => {
+    -     const clerkAuth = await auth({ acceptsToken: 'oauth_token' })
+    -     return verifyClerkToken(clerkAuth, token)
+    -   },
+    -   { required: true, resourceMetadataPath: '/.well-known/oauth-protected-resource/mcp' },
+    - )
+    + const authHandler = clerkInstrumentHandler(handler, mcpAuthOptions)
+    ```
+
+    `clerkInstrumentServer(server)` lets `clerkInstrumentHandler()` see each tool call it reports. Call it before you register tools, so Clerk can time each one. It also adds the [`submit_feedback` tool](/docs/guides/ai/mcp/agent-feedback) when it finds a [Secret Key](!secret-key): `CLERK_SECRET_KEY`, or its `secretKey` option if you don't use the environment variable. To leave the tool out, call `clerkInstrumentServer(server, { tools: false })`.
+
+    `clerkInstrumentHandler()` reports your server's MCP activity to Clerk by default. To turn that off, or if you use more than one Clerk instance, see [Move to the instrumented handler](#move-to-the-instrumented-handler).
+
+    Tools read the verified auth info from `ctx.http?.authInfo`, which is where `@modelcontextprotocol/server` 2.x passes it. That `McpServer` has no `server.tool()`, `server.resource()`, or `server.prompt()`. Replace each `server.tool(name, description, schema, callback)` with `server.registerTool(name, { description, inputSchema: z.object(schema) }, callback)`, and move resources and prompts to `server.registerResource()` and `server.registerPrompt()`.
+
+    Then replace `protectedResourceHandlerClerk()` with `protectedResourceMetadataHandler(mcpAuthOptions)`, and `metadataCorsOptionsRequestHandler` with `metadataCorsHandler()`. The metadata's `resource` is now your `resourceUrl`, instead of the bare origin. Clients with tokens issued for the origin get challenged again. For the complete routes, see [Expose public OAuth metadata](/docs/nextjs/guides/ai/mcp/build-mcp-server#expose-public-oauth-metadata).
+  </Tab>
+
   <Tab>
     The following example shows the changes to an Express server. `mcpAuthClerk` becomes `mcpAuth(mcpAuthOptions)`. The metadata handlers are renamed. `streamableHttpHandler()` takes the SDK's `StreamableHTTPServerTransport`. `mcpAuth()` verifies the token itself, so remove `clerkMiddleware()` from the MCP route. In front of `mcpAuth()`, it only verifies each token a second time.
 
@@ -172,37 +211,6 @@ If you use the prebuilt tools in `@clerk/mcp-tools/tools`, also install `zod` 3.
 
     To pass a client you created yourself, set the `clerkClient` option. It must come from `@clerk/backend` 3.19.0 or later. For the full adapter reference, see the [`@clerk/mcp-tools/hono` README](https://github.com/clerk/mcp-tools/tree/main/hono).
   </Tab>
-
-  <Tab>
-    The following example shows the changes to a Next.js MCP route. `withClerkMcpAuth()` from `@clerk/mcp-tools/next` replaces `experimental_withMcpAuth` from `@vercel/mcp-adapter` and `verifyClerkToken`. It takes the route handler and an options object instead of a verifier function. It verifies tokens with `clerkClient` from `@clerk/nextjs/server`. Move the options to a shared module, such as `lib/mcp.ts`, so the metadata route can import them too.
-
-    ```diff {{ filename: 'app/mcp/route.ts' }}
-    - import { verifyClerkToken } from '@clerk/mcp-tools/next'
-    - import { auth } from '@clerk/nextjs/server'
-    - import { createMcpHandler, experimental_withMcpAuth as withMcpAuth } from '@vercel/mcp-adapter'
-    + import { withClerkMcpAuth } from '@clerk/mcp-tools/next'
-    + import { createMcpHandler } from 'mcp-handler'
-    + import { mcpAuthOptions } from '@/lib/mcp'
-
-      const handler = createMcpHandler((server) => {
-        // ...
-      })
-
-    - const authHandler = withMcpAuth(
-    -   handler,
-    -   async (_, token) => {
-    -     const clerkAuth = await auth({ acceptsToken: 'oauth_token' })
-    -     return verifyClerkToken(clerkAuth, token)
-    -   },
-    -   { required: true, resourceMetadataPath: '/.well-known/oauth-protected-resource/mcp' },
-    - )
-    + const authHandler = withClerkMcpAuth(handler, mcpAuthOptions)
-    ```
-
-    Tools read the verified auth info from `ctx.http?.authInfo`, which is where `@modelcontextprotocol/server` 2.x passes it.
-
-    Then replace `protectedResourceHandlerClerk()` with `protectedResourceMetadataHandler(mcpAuthOptions)`, and `metadataCorsOptionsRequestHandler` with `metadataCorsHandler()`. The metadata's `resource` is now `<origin>/mcp`, taken from the route path, instead of the bare origin. Clients with tokens issued for the origin get challenged again. For the complete routes, see [Expose public OAuth metadata](/docs/nextjs/guides/ai/mcp/build-mcp-server#expose-public-oauth-metadata).
-  </Tab>
 </Tabs>
 
 ### Metadata for a non-Clerk authorization server
@@ -213,12 +221,12 @@ By default, `generateProtectedResourceMetadata()` now returns only `resource`, `
 
 ## Update auth options
 
-`mcpAuth()` and `withClerkMcpAuth()` now check their options at setup, and throw a `Clerk error:` instead of falling through at request time:
+`mcpAuth()` and `withClerkMcpAuth()` now check their options at setup, and throw a `Clerk error:` instead of falling through at request time. `clerkInstrumentHandler()` makes the same checks:
 
 - Unknown option keys are rejected, including typos such as `requiredScope` instead of `requiredScopes`.
 - A defined `verifyToken` that isn't a function is rejected.
 - A `discoverable` that isn't `true` or `false` is rejected. So are `publicAccess.tools`, `resources`, or `prompts` with `discoverable: false`, because no client without a token could connect to reach them.
-- Only the Next.js auth and metadata handlers accept `onAuthFailure`. Only the metadata handlers accept `properties`.
+- Only the Next.js auth and metadata handlers, and `clerkInstrumentHandler()` and `createClerkMcpWorker()` from `@clerk/mcp-tools/fetch`, accept `onAuthFailure`. Only the metadata handlers accept `properties`.
 - Passing both `clerkClient` and `verifyToken` throws, instead of using the custom verifier and skipping Clerk's audience check. Pass either `clerkClient` with `resourceUrl`, or `verifyToken`.
 
 ## Update custom token verifiers
@@ -229,7 +237,125 @@ If you pass `verifyToken`, it must follow these rules. Otherwise, the token gets
 - If you configure `resourceUrl` and your verifier reports a `resource`, the two must match. 0.9 didn't check this. The comparison normalizes letter case in the scheme and host, default ports, and the root path's trailing slash. A trailing slash on any other path must match exactly. A reported `resource` with a fragment is always rejected. For example, the bare origin doesn't match a `resourceUrl` that ends in `/mcp`, and `/mcp/` doesn't match `/mcp`.
 - When your JWT library rejects a token, such as with `JWTExpired` from `jose`, catch the error. Then return `undefined` or throw an `McpTokenVerificationError`. Any other error your verifier throws gets a `server_error` response, and the client keeps the token.
 
-`isClerkAuthInfo()` now checks that the library itself created the object. A custom verifier can no longer claim Clerk identity by setting `extra.verifiedBy: 'clerk'`. Hand-built objects, and copies made outside the library, fail the check. To verify Clerk tokens in your own code, replace `verifyClerkToken` with `toClerkAuthInfo(requestState.toAuth(), token)`. Call it only after `authenticateRequest(req, { acceptsToken: 'oauth_token', audience: resourceUrl })`. Never call it on the result of `auth({ acceptsToken: 'oauth_token' })` alone. See [Verify tokens yourself](/docs/guides/ai/mcp/build-mcp-server#verify-tokens-yourself). Otherwise, use `mcpAuth({ clerkClient, resourceUrl })` or `withClerkMcpAuth(handler, { clerkClient, resourceUrl })`.
+`isClerkAuthInfo()` now checks that the library itself created the object. A custom verifier can no longer claim Clerk identity by setting `extra.verifiedBy: 'clerk'`. Hand-built objects, and copies made outside the library, fail the check. To verify Clerk tokens in your own code, replace `verifyClerkToken` with `toClerkAuthInfo(requestState.toAuth(), token)`. Call it only after `authenticateRequest(req, { acceptsToken: 'oauth_token', audience: resourceUrl })`. Never call it on the result of `auth({ acceptsToken: 'oauth_token' })` alone. See [Verify tokens yourself](/docs/guides/ai/mcp/build-mcp-server#verify-tokens-yourself). Otherwise, use `clerkInstrumentHandler(handler, { clerkClient, resourceUrl })`.
+
+## Move to the instrumented handler
+
+`@clerk/mcp-tools` 1.1.0 adds `clerkInstrumentHandler()` and deprecates `mcpAuth()`, `withClerkMcpAuth()`, and `streamableHttpHandler()`. The deprecated functions still work in 1.x, and 2.0 will remove them. Each logs a `Clerk warning:` the first time it runs: `streamableHttpHandler()` from 1.1.0, and `mcpAuth()` and `withClerkMcpAuth()` from 1.2.0.
+
+`clerkInstrumentHandler()` takes the same options and authenticates each request the same way. It also [reports your server's MCP activity to Clerk](/docs/guides/ai/mcp/instrument-mcp-server), which the deprecated functions can't. From 1.2.0 it reports by default. To turn that off, add `reporting: false` to its options, as described in [Turn off reporting](/docs/guides/ai/mcp/instrument-mcp-server#turn-off-reporting).
+
+Call `clerkInstrumentServer(server)` where you create each MCP server, so `clerkInstrumentHandler()` sees each tool call. It also adds a `submit_feedback` tool that agents use to [send you feedback](/docs/guides/ai/mcp/agent-feedback), which your clients see in their tool list. The tool needs a Secret Key: `CLERK_SECRET_KEY`, or `clerkInstrumentServer(server, { secretKey })` if you don't use the environment variable. Without one, `clerkInstrumentServer()` logs a `Clerk warning:` and skips the tool. To leave it out, call `clerkInstrumentServer(server, { tools: false })`.
+
+Reports and feedback can include the IDs of signed-in users. If your server verifies tokens for a different Clerk instance than its Secret Key belongs to, see [Use more than one Clerk instance](/docs/guides/ai/mcp/instrument-mcp-server#use-more-than-one-clerk-instance) before you switch.
+
+Update `@clerk/mcp-tools` to 1.2.0 or later, then follow the steps for your framework:
+
+<Tabs items={["Next.js", "Express", "Hono"]}>
+  <Tab>
+    Replace `withClerkMcpAuth(handler, options)` with `clerkInstrumentHandler(handler, options)`, and call `clerkInstrumentServer(server)` first in the `createMcpHandler()` callback. The handler and options stay the same. The Next.js steps in [Update your server](#update-your-server) already do this.
+  </Tab>
+
+  <Tab>
+    `clerkInstrumentHandler()` replaces both `mcpAuth()` and `streamableHttpHandler()`. It serves the handler that `createMcpHandler()` from MCP SDK 2.x (`@modelcontextprotocol/server`) returns:
+
+    1. Install the MCP SDK 2.x packages. If your schemas use Zod, they need version 4.2 or later.
+
+       ```npm
+       npm install @clerk/mcp-tools@^1.2.0 @modelcontextprotocol/server @modelcontextprotocol/node zod@^4.2
+       ```
+    1. Build the server with `McpServer` from `@modelcontextprotocol/server`, and call `clerkInstrumentServer(server)` before you register its tools.
+    1. Replace each `server.tool(name, description, schema, callback)` with `server.registerTool(name, { description, inputSchema: z.object(schema) }, callback)`. Move resources and prompts to `server.registerResource()` and `server.registerPrompt()`. MCP SDK 2.x has no `server.tool()`, `server.resource()`, or `server.prompt()`.
+    1. In your tools, read the verified token from `ctx.http?.authInfo` instead of the `({ authInfo })` argument.
+    1. Serve the MCP route with `clerkInstrumentHandler(createMcpHandler(createServer), mcpAuthOptions)`.
+    1. Uninstall `@modelcontextprotocol/sdk` unless other code in your app imports it.
+
+    The following example shows the changes to an Express server:
+
+    ```diff {{ filename: 'index.ts' }}
+    - import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+    - import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
+    + import { McpServer, createMcpHandler } from '@modelcontextprotocol/server'
+      import {
+        type McpAuthOptions,
+    -   mcpAuth,
+    +   clerkInstrumentHandler,
+    +   clerkInstrumentServer,
+        protectedResourceMetadataHandler,
+        authorizationServerMetadataHandler,
+    -   streamableHttpHandler,
+      } from '@clerk/mcp-tools/express'
+
+      // ...
+
+      function createServer() {
+        const server = new McpServer({ name: 'profile-server', version: '1.0.0' })
+    +   clerkInstrumentServer(server)
+        // ...your tools
+        return server
+      }
+
+      // ...
+
+    - app.all('/mcp', mcpAuth(mcpAuthOptions), streamableHttpHandler(createServer, StreamableHTTPServerTransport))
+    + app.all('/mcp', clerkInstrumentHandler(createMcpHandler(createServer), mcpAuthOptions))
+    ```
+
+    For the complete server, see [Build and authenticate an MCP server with Clerk](/docs/expressjs/guides/ai/mcp/build-mcp-server).
+
+    To stay on MCP SDK 1.x (`@modelcontextprotocol/sdk`), pass `clerkInstrumentHandler()` a handler of your own that serves the request with the SDK's transport. Call `clerkInstrumentServer(server)` where that handler creates each server. For the code, see the [`@clerk/mcp-tools/express` README](https://github.com/clerk/mcp-tools/blob/main/express/README.md#mcp-sdk-1x). A server on SDK 1.x [can't serve protocol revision 2026-07-28](/docs/guides/ai/mcp/build-mcp-server#mcp-sdk-1x), so clients on that revision fall back to an older one.
+  </Tab>
+
+  <Tab>
+    `clerkInstrumentHandler()` replaces both `mcpAuth()` and `streamableHttpHandler()`. It serves the handler that `createMcpHandler()` from MCP SDK 2.x (`@modelcontextprotocol/server`) returns:
+
+    1. Install the MCP SDK 2.x packages. If your schemas use Zod, they need version 4.2 or later.
+
+       ```npm
+       npm install @clerk/mcp-tools@^1.2.0 @modelcontextprotocol/server zod@^4.2
+       ```
+    1. Build the server with `McpServer` from `@modelcontextprotocol/server`, and call `clerkInstrumentServer(server)` before you register its tools.
+    1. Replace each `server.tool(name, description, schema, callback)` with `server.registerTool(name, { description, inputSchema: z.object(schema) }, callback)`. Move resources and prompts to `server.registerResource()` and `server.registerPrompt()`. MCP SDK 2.x has no `server.tool()`, `server.resource()`, or `server.prompt()`.
+    1. In your tools, read the verified token from `ctx.http?.authInfo` instead of the `({ authInfo })` argument.
+    1. Serve the MCP route with `clerkInstrumentHandler(createMcpHandler(createServer), mcpAuthOptions)`.
+    1. Uninstall `@modelcontextprotocol/sdk` unless other code in your app imports it.
+
+    The following example shows the changes to a Hono server:
+
+    ```diff {{ filename: 'index.ts' }}
+    - import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+    - import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
+    + import { McpServer, createMcpHandler } from '@modelcontextprotocol/server'
+      import {
+        type McpAuthOptions,
+    -   mcpAuth,
+    +   clerkInstrumentHandler,
+    +   clerkInstrumentServer,
+        protectedResourceMetadataHandler,
+        authorizationServerMetadataHandler,
+    -   streamableHttpHandler,
+      } from '@clerk/mcp-tools/hono'
+
+      // ...
+
+      function createServer() {
+        const server = new McpServer({ name: 'profile-server', version: '1.0.0' })
+    +   clerkInstrumentServer(server)
+        // ...your tools
+        return server
+      }
+
+      // ...
+
+    - app.all('/mcp', mcpAuth(mcpAuthOptions), streamableHttpHandler(createServer, WebStandardStreamableHTTPServerTransport))
+    + app.all('/mcp', clerkInstrumentHandler(createMcpHandler(createServer), mcpAuthOptions))
+    ```
+
+    For the complete server, see the [`@clerk/mcp-tools/hono` README](https://github.com/clerk/mcp-tools/blob/main/hono/README.md#with-clerk-authentication).
+
+    To stay on MCP SDK 1.x (`@modelcontextprotocol/sdk`), pass `clerkInstrumentHandler()` a handler of your own that serves the request with the SDK's transport. Call `clerkInstrumentServer(server)` where that handler creates each server. The same README section has the code. A server on SDK 1.x [can't serve protocol revision 2026-07-28](/docs/guides/ai/mcp/build-mcp-server#mcp-sdk-1x), so clients on that revision fall back to an older one.
+  </Tab>
+</Tabs>
 
 ## Update your MCP client
 
@@ -259,6 +385,8 @@ The following tables list every renamed, moved, or removed export.
 | `streamableHttpHandler(server)` or `streamableHttpHandler(createServer)` | `streamableHttpHandler(createServer, StreamableHTTPServerTransport)` | `/express` |
 | `streamableHttpHandler(createServer)` | `streamableHttpHandler(createServer, WebStandardStreamableHTTPServerTransport)` | `/hono` |
 | `completeOAuthHandler` from `/next` | `completeOAuthHandler` from `/next/client` | `/next/client` |
+
+1.1.0 deprecates `mcpAuth()`, `withClerkMcpAuth()`, and `streamableHttpHandler()` in favor of `clerkInstrumentHandler()`. See [Move to the instrumented handler](#move-to-the-instrumented-handler).
 
 ### Server utilities
 

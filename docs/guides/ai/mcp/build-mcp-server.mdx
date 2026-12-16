@@ -122,9 +122,9 @@ To serve MCP from a Cloudflare Worker without a framework, see [Build an MCP ser
   For Hono, `@clerk/mcp-tools/hono` has the same `clerkInstrumentHandler()` and `protectedResourceMetadataHandler()`. See the [`@clerk/mcp-tools/hono` README](https://github.com/clerk/mcp-tools/tree/main/hono).
 
   > [!NOTE mcp-sdk-1x]
-  > This guide uses MCP SDK 2.x (`@modelcontextprotocol/server`). A server on SDK 1.x (`@modelcontextprotocol/sdk`), such as one served with `streamableHttpHandler()` from `@clerk/mcp-tools/express` or `@clerk/mcp-tools/hono`, can't serve protocol revision 2026-07-28 or `server/discover`. Clients on 2026-07-28 get an unsupported version error and fall back to an older revision, such as 2025-11-25, so the server keeps working. `@clerk/mcp-tools` 1.1.0 deprecates `streamableHttpHandler()`, and 2.0 will remove it. To upgrade, build the server with `McpServer` from `@modelcontextprotocol/server`, and serve the handler that `createMcpHandler()` returns with `clerkInstrumentHandler()`, as the steps below do. Tools then read the verified token from `ctx.http?.authInfo` instead of the `({ authInfo })` argument. After the switch, uninstall `@modelcontextprotocol/sdk` unless other code in your app imports it.
+  > This guide uses MCP SDK 2.x (`@modelcontextprotocol/server`). A server on SDK 1.x (`@modelcontextprotocol/sdk`), such as one served with `streamableHttpHandler()` from `@clerk/mcp-tools/express` or `@clerk/mcp-tools/hono`, can't serve protocol revision 2026-07-28 or `server/discover`. Clients on 2026-07-28 get an unsupported version error and fall back to an older revision, such as 2025-11-25, so the server keeps working. `@clerk/mcp-tools` 1.1.0 deprecates `streamableHttpHandler()`, and 2.0 will remove it.
 
-  When you upgrade from `@clerk/mcp-tools` 1.0 to 1.1.0 or later, replace the deprecated `withClerkMcpAuth()` or `mcpAuth()` with `clerkInstrumentHandler()`, which takes the same options.
+  When you upgrade from `@clerk/mcp-tools` 1.0 to 1.1.0 or later, replace the deprecated `withClerkMcpAuth()` or `mcpAuth()` with `clerkInstrumentHandler()`, which takes the same options, and call `clerkInstrumentServer(server)` where you create each MCP server. On Express and Hono, you can move to MCP SDK 2.x, which this guide uses, or stay on SDK 1.x with a handler of your own. For the steps, see [Move to the instrumented handler](/docs/guides/development/upgrading/upgrade-guides/mcp-tools-v1#move-to-the-instrumented-handler).
 
   If you're upgrading an existing server from `@clerk/mcp-tools` 0.9, see [Upgrade to `@clerk/mcp-tools` 1.0](/docs/guides/development/upgrading/upgrade-guides/mcp-tools-v1).
 
@@ -160,11 +160,18 @@ To serve MCP from a Cloudflare Worker without a framework, see [Build an MCP ser
     Tools read the verified token from `ctx.http?.authInfo`. It holds the token's `clientId`, `scopes`, and the user ID in `extra.userId`. `isClerkAuthInfo()` narrows its type, so `extra.userId` is typed as a string. `clerkInstrumentHandler()` also marks the result as verified by Clerk, which the [`create_browser_session` tool](/docs/guides/ai/mcp/browser-sessions) requires.
 
     ```ts {{ filename: 'app/mcp/route.ts' }}
-    import { clerkInstrumentHandler, isClerkAuthInfo } from '@clerk/mcp-tools/next'
+    import {
+      clerkInstrumentHandler,
+      clerkInstrumentServer,
+      isClerkAuthInfo,
+    } from '@clerk/mcp-tools/next'
     import { createMcpHandler } from 'mcp-handler'
     import { mcpAuthOptions } from '@/lib/mcp'
 
     const handler = createMcpHandler((server) => {
+      // Call this before you register tools, so Clerk can time each one
+      clerkInstrumentServer(server)
+
       server.registerTool(
         'whoami',
         { description: 'Gets the ID of the Clerk user who authorized this request' },
@@ -184,9 +191,11 @@ To serve MCP from a Cloudflare Worker without a framework, see [Build an MCP ser
     export { authedHandler as GET, authedHandler as POST, authedHandler as DELETE }
     ```
 
+    `clerkInstrumentServer(server)` lets `clerkInstrumentHandler()` see each tool call. It also adds a `submit_feedback` tool that agents use to [send you feedback](/docs/guides/ai/mcp/agent-feedback). From `@clerk/mcp-tools` 1.2.0, `clerkInstrumentHandler()` reports your server's tool calls, errors, and auth failures to Clerk by default, so you can [see them in the Clerk Dashboard](/docs/guides/ai/mcp/instrument-mcp-server). To turn that off, see [Turn off reporting](/docs/guides/ai/mcp/instrument-mcp-server#turn-off-reporting).
+
     Return only the fields the granted scopes allow. Add your application's permission checks before accessing other protected data. To ask for more scopes only when a tool needs them, see [Request more scopes with step-up authorization](/docs/guides/ai/mcp/step-up-scopes).
 
-    Your server is discoverable by default. A client without a token can connect and list `whoami`, with its name, description, and input schema, but a call to it gets the `401` challenge that starts sign-in. To require a token for every request, add `discoverable: false` to `mcpAuthOptions`. To let clients call some tools before they sign in, see [Allow public access to your MCP server before sign-in](/docs/guides/ai/mcp/public-access).
+    Your server is discoverable by default. A client without a token can connect and list `whoami` and `submit_feedback`, with their names, descriptions, and input schemas. A call to either gets the `401` challenge that starts sign-in. To require a token for every request, add `discoverable: false` to `mcpAuthOptions`. To let clients call some tools before they sign in, see [Allow public access to your MCP server before sign-in](/docs/guides/ai/mcp/public-access).
 
     ## Expose public OAuth metadata
 
@@ -234,6 +243,7 @@ To serve MCP from a Cloudflare Worker without a framework, see [Build an MCP ser
     ```ts {{ filename: 'index.ts', collapsible: true }}
     import {
       clerkInstrumentHandler,
+      clerkInstrumentServer,
       isClerkAuthInfo,
       type McpAuthOptions,
       protectedResourceMetadataHandler,
@@ -257,6 +267,8 @@ To serve MCP from a Cloudflare Worker without a framework, see [Build an MCP ser
 
     function createServer() {
       const server = new McpServer({ name: 'profile-server', version: '1.0.0' })
+      // Call this before you register tools, so Clerk can time each one
+      clerkInstrumentServer(server)
       server.registerTool(
         'whoami',
         { description: 'Gets the ID of the Clerk user who authorized this request' },
@@ -280,9 +292,11 @@ To serve MCP from a Cloudflare Worker without a framework, see [Build an MCP ser
     app.listen(3000)
     ```
 
+    `clerkInstrumentServer(server)` lets `clerkInstrumentHandler()` see each tool call. It also adds a `submit_feedback` tool that agents use to [send you feedback](/docs/guides/ai/mcp/agent-feedback). From `@clerk/mcp-tools` 1.2.0, `clerkInstrumentHandler()` reports your server's tool calls, errors, and auth failures to Clerk by default, so you can [see them in the Clerk Dashboard](/docs/guides/ai/mcp/instrument-mcp-server). To turn that off, see [Turn off reporting](/docs/guides/ai/mcp/instrument-mcp-server#turn-off-reporting).
+
     Return only the fields the granted scopes allow. Add your application's permission checks before accessing other protected data. To ask for more scopes only when a tool needs them, see [Request more scopes with step-up authorization](/docs/guides/ai/mcp/step-up-scopes).
 
-    Your server is discoverable by default. A client without a token can connect and list `whoami`, with its name, description, and input schema, but a call to it gets the `401` challenge that starts sign-in. To require a token for every request, add `discoverable: false` to `mcpAuthOptions`. To let clients call some tools before they sign in, see [Allow public access to your MCP server before sign-in](/docs/guides/ai/mcp/public-access).
+    Your server is discoverable by default. A client without a token can connect and list `whoami` and `submit_feedback`, with their names, descriptions, and input schemas. A call to either gets the `401` challenge that starts sign-in. To require a token for every request, add `discoverable: false` to `mcpAuthOptions`. To let clients call some tools before they sign in, see [Allow public access to your MCP server before sign-in](/docs/guides/ai/mcp/public-access).
 
     Clients that follow [RFC 9728](https://datatracker.ietf.org/doc/html/rfc9728) find Clerk's authorization server from the `authorization_servers` in the protected resource metadata. To also support older clients that look for `/.well-known/oauth-authorization-server` on your server's origin, import `authorizationServerMetadataHandler()` from `@clerk/mcp-tools/express` and mount it before `app.listen()`:
 

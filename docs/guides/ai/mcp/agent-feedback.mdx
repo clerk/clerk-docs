@@ -4,7 +4,7 @@ description: Let AI agents report what blocked or confused them while using your
 sdk: nextjs, expressjs
 ---
 
-When an agent gets stuck on your MCP server (a tool is missing, fails, or returns something confusing), you rarely hear about it. Clerk can collect that feedback for you. You add a `submit_feedback` tool to your MCP server with [`@clerk/mcp-tools`](https://github.com/clerk/mcp-tools), agents call it when they run into friction, and Clerk stores the reports on your instance.
+When an agent gets stuck on your MCP server (a tool is missing, fails, or returns something confusing), you rarely hear about it. Clerk can collect that feedback for you. [`@clerk/mcp-tools`](https://github.com/clerk/mcp-tools) gives your MCP server a `submit_feedback` tool, agents call it when they run into friction, and Clerk stores the reports on your instance.
 
 Your own agent can then read the reports with the [`list_application_feedback`](#read-feedback-with-clerks-mcp-server) tool of [Clerk's MCP server](/docs/guides/ai/mcp/clerk-mcp-server) and summarize what other agents struggle with. Your server can also [receive each new report as a webhook](#receive-feedback-as-a-webhook).
 
@@ -13,21 +13,22 @@ The tool works with any MCP server built with the MCP TypeScript SDK, including 
 <Steps>
   ## Add the feedback tool
 
-  Install or update `@clerk/mcp-tools`. This guide requires version 1.1.0 or later.
+  If your server can verify tokens for a different Clerk instance than the one whose [Secret Key](!secret-key) `submit_feedback` uses, the tool could send one instance's user IDs to another. Before you keep or add it, see [Use more than one Clerk instance](/docs/guides/ai/mcp/instrument-mcp-server#use-more-than-one-clerk-instance).
 
-  <If sdk="nextjs">
-    The tools in `@clerk/mcp-tools/tools` also need `zod` 4.2 or later, which `@modelcontextprotocol/server` 2.x requires.
-  </If>
+  Your server may already have a `submit_feedback` tool. To check, list your server's tools in your MCP client:
 
-  <If sdk="expressjs">
-    The tools in `@clerk/mcp-tools/tools` also need `zod` 4.2 or later, which `@modelcontextprotocol/server` 2.x requires. On MCP SDK 1.x, `zod` 3.25 or later works.
-  </If>
+  - If the list has the tool, keep it and skip to [Tell agents when to report](#tell-agents-when-to-report). It comes from `clerkInstrumentServer(server)`, which the server from [Build an MCP server](/docs/guides/ai/mcp/build-mcp-server) calls, or from a `submitFeedbackTool()` you registered yourself.
+  - If the list has a different tool of yours with that name, rename yours. A server can't have two tools with the same name.
+
+  `clerkInstrumentServer()` adds the tool when it finds a Secret Key: its `secretKey` option, or else `CLERK_SECRET_KEY`. Without a key, it logs a `Clerk warning:` and leaves the tool out. It also leaves the tool out with `tools: false`, or if your server already has a tool with that name.
+
+  To add the tool yourself, install or update `@clerk/mcp-tools`. This guide requires version 1.1.0 or later. The tools in `@clerk/mcp-tools/tools` also need `zod` 4.2 or later, on MCP SDK 1.x too. With an earlier `zod`, your project has two copies, and the tool's input schema doesn't type-check.
 
   ```npm
   npm install @clerk/mcp-tools zod
   ```
 
-  Create the tool with `submitFeedbackTool()` and pass the result to `server.registerTool()`, as you do for your other tools. Pass `submitFeedbackTool()` your application's [Secret Key](!secret-key) so Clerk knows which instance the reports belong to.
+  Create the tool with `submitFeedbackTool()` and pass the result to `server.registerTool()`, as you do for your other tools. Pass `submitFeedbackTool()` your application's Secret Key so Clerk knows which instance the reports belong to.
 
   <If sdk="nextjs">
     ```ts {{ filename: 'app/mcp/route.ts', mark: [1, 9] }}
@@ -62,6 +63,8 @@ The tool works with any MCP server built with the MCP TypeScript SDK, including 
 
   Each report can also include the ID of the signed-in user the agent was working for and the ID of the agent's OAuth client. For that, `@clerk/mcp-tools` must verify the request with Clerk, or [your own verifier](/docs/guides/ai/mcp/build-mcp-server#verify-tokens-yourself) must return the result of `toClerkAuthInfo()`. Otherwise, reports include no identity.
 
+  ## Tell agents when to report
+
   To make agents more likely to report, add `SUBMIT_FEEDBACK_INSTRUCTIONS` from `@clerk/mcp-tools/tools` to your server's `instructions`. It tells agents to call `submit_feedback` as soon as none of your tools can do what the task needs, or as soon as a tool error stops the task.
 
   ## Check what agents report
@@ -76,7 +79,7 @@ The tool works with any MCP server built with the MCP TypeScript SDK, including 
   | Description | What the agent tried, including the tool calls it made, and what went wrong. |
   | Operation | The tool the problem is about, if any. |
   | Error and suggestion | The error the agent received and what would have helped, if the agent provided them. |
-  | Source and agent | Your MCP server's host, or the `server` name and version you passed. The agent's name and version come from the details its MCP client sends with each request, or otherwise from the request's `User-Agent` header. Agents whose client identifies itself only when it connects, which is common for local (stdio) servers, appear without a name. |
+  | Source and agent | Your MCP server's host, or the `server` name and version you passed. A tool that `clerkInstrumentServer()` registers uses your `McpServer`'s name and version. The agent's name and version come from the details its MCP client sends with each request, or otherwise from the request's `User-Agent` header. Agents whose client identifies itself only when it connects, which is common for local (stdio) servers, appear without a name. |
 
   To try it, ask an agent connected to your MCP server to do something none of your tools support. It should call `submit_feedback` once it finds that none of your tools can do it. If the agent is also connected to Clerk's MCP server, ask it to use your server's tool: Clerk's MCP server has its own `submit_feedback` tool, which reports problems to the Clerk team.
 
@@ -86,7 +89,7 @@ The tool works with any MCP server built with the MCP TypeScript SDK, including 
 
   If your own agent is connected to [Clerk's MCP server](/docs/guides/ai/mcp/clerk-mcp-server), it can read these reports with the `list_application_feedback` tool. The tool needs the `user:org:read` and `applications:read` scopes.
 
-  It takes the ID of the application whose [Secret Key](!secret-key) you passed to `submitFeedbackTool()`, and an instance: `development`, `production`, or an instance ID. Your agent can find the application by name with the `list_applications` tool. Reports come back newest first. The tool filters by `kind`, `impact`, or `user_id`, and pages through results with `limit` and `before`.
+  It takes the ID of the application whose [Secret Key](!secret-key) the tool uses, and an instance: `development`, `production`, or an instance ID. Your agent can find the application by name with the `list_applications` tool. Reports come back newest first. The tool filters by `kind`, `impact`, or `user_id`, and pages through results with `limit` and `before`.
 
   For example, you can ask your agent:
 

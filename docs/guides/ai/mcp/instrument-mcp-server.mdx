@@ -1,6 +1,6 @@
 ---
 title: Instrument your MCP server
-description: Turn on reporting in @clerk/mcp-tools to see your MCP server's tool calls, errors, latency, users, and auth failures in the Clerk Dashboard.
+description: Report your MCP server's tool calls, errors, latency, users, and auth failures to the Clerk Dashboard with @clerk/mcp-tools, or turn reporting off.
 ---
 
 <TutorialHero
@@ -13,13 +13,14 @@ description: Turn on reporting in @clerk/mcp-tools to see your MCP server's tool
   ]}
 />
 
-Clerk can record what agents do on your MCP server: tool calls, error rate, latency, active users, client connections, and auth failures. The Clerk Dashboard shows reports under **Agents** → [**MCP Analytics**](https://dashboard.clerk.com/~/agents/mcp-analytics) and full event logs under **Logs** → [**MCP**](https://dashboard.clerk.com/~/mcp-logs). Turn it on in [`@clerk/mcp-tools`](https://github.com/clerk/mcp-tools) with two calls and one option:
+Clerk can record what agents do on your MCP server: tool calls, error rate, latency, active users, client connections, and auth failures. The Clerk Dashboard shows reports under **Agents** → [**MCP Analytics**](https://dashboard.clerk.com/~/agents/mcp-analytics) and full event logs under **Logs** → [**MCP**](https://dashboard.clerk.com/~/mcp-logs). [`@clerk/mcp-tools`](https://github.com/clerk/mcp-tools) reports this activity with two calls:
 
 - `clerkInstrumentHandler()` wraps your MCP route. It verifies each request's [access token](!oauth-access-token), so it knows who made the request.
 - `clerkInstrumentServer()` goes where you create each MCP server. It sees each tool call, its outcome, and how long it took.
-- `reporting: true` in the options of `clerkInstrumentHandler()` turns reporting on. It's off by default.
 
-Events never include tool arguments, tool results, or error messages. This guide requires `@clerk/mcp-tools` 1.1.0 or later and an MCP server [registered with Clerk](/docs/guides/ai/mcp/build-mcp-server#register-your-mcp-server).
+Reporting is on by default in `@clerk/mcp-tools` 1.2.0 and later. To turn it off, pass `reporting: false`, as described in [Turn off reporting](#turn-off-reporting).
+
+Events never include tool arguments, tool results, or error messages. This guide requires `@clerk/mcp-tools` 1.2.0 or later and an MCP server [registered with Clerk](/docs/guides/ai/mcp/build-mcp-server#register-your-mcp-server).
 
 <Steps>
   ## Install dependencies
@@ -97,29 +98,16 @@ Events never include tool arguments, tool results, or error messages. This guide
     </Tab>
   </Tabs>
 
-  ## Turn on reporting
+  ## Instrument your server
 
-  Pass `reporting: true` to `clerkInstrumentHandler()` on your MCP route. If you followed [Build an MCP server](/docs/guides/ai/mcp/build-mcp-server), your route already uses it. Then call `clerkInstrumentServer(server)` where you create each MCP server, before you register its tools, resources, and prompts. It wraps `registerTool()`, `registerResource()`, and `registerPrompt()` to time each handler and to tell a handler that throws from one that returns an error. For a tool you register before the call, Clerk gets no handler time.
+  If you followed [Build an MCP server](/docs/guides/ai/mcp/build-mcp-server), your server already makes both calls, so skip to [Test reporting](#test-reporting). Otherwise, serve your MCP route with `clerkInstrumentHandler()`, and call `clerkInstrumentServer(server)` where you create each MCP server, before you register its tools, resources, and prompts.
 
-  Servers still on the deprecated `withClerkMcpAuth()` or `mcpAuth()` can't report: they throw a `Clerk error:` if you pass them `reporting`. Switch them to `clerkInstrumentHandler()`, which takes the same options. The protected resource metadata handler ignores `reporting`, so the same options object still configures both routes.
+  `clerkInstrumentServer()` wraps `registerTool()`, `registerResource()`, and `registerPrompt()` to time each handler and to tell a handler that throws from one that returns an error. Clerk still receives calls to a tool you register before it, but without those details.
+
+  Servers still on the deprecated `withClerkMcpAuth()` or `mcpAuth()` can't report: they throw a `Clerk error:` if you pass them `reporting: true` or a `reporting` object. Switch them to `clerkInstrumentHandler()`, which takes the same options and turns reporting on. The protected resource metadata handler ignores `reporting`, so the same options object still configures both routes.
 
   <Tabs items={["Next.js", "Express", "Cloudflare Workers", "Hono"]}>
     <Tab>
-      Add `reporting: true` to the options the MCP route and its metadata route share:
-
-      ```ts {{ filename: 'lib/mcp.ts', mark: [9] }}
-      import type { McpAuthOptions } from '@clerk/mcp-tools/next'
-
-      const resourceUrl = process.env.MCP_RESOURCE_URL
-      if (!resourceUrl) throw new Error('MCP_RESOURCE_URL is not set')
-
-      export const mcpAuthOptions = {
-        resourceUrl,
-        requiredScopes: ['profile'],
-        reporting: true,
-      } satisfies McpAuthOptions
-      ```
-
       In `app/mcp/route.ts`, import `clerkInstrumentServer()` and call it first in the `createMcpHandler()` callback:
 
       ```ts {{ filename: 'app/mcp/route.ts', mark: [3, 10] }}
@@ -157,9 +145,9 @@ Events never include tool arguments, tool results, or error messages. This guide
     </Tab>
 
     <Tab>
-      In the `index.ts` from [Build an MCP server](/docs/guides/ai/mcp/build-mcp-server), add `reporting: true` to `mcpAuthOptions`, import `clerkInstrumentServer()`, and call it in `createServer()`:
+      In `index.ts`, import `clerkInstrumentServer()` and call it in `createServer()`:
 
-      ```ts {{ filename: 'index.ts', mark: [3, 12, 19] }}
+      ```ts {{ filename: 'index.ts', mark: [3, 12] }}
       import {
         clerkInstrumentHandler,
         clerkInstrumentServer,
@@ -167,13 +155,6 @@ Events never include tool arguments, tool results, or error messages. This guide
         type McpAuthOptions,
         protectedResourceMetadataHandler,
       } from '@clerk/mcp-tools/express'
-      // ...
-
-      const mcpAuthOptions = {
-        // ...
-        reporting: true,
-      } satisfies McpAuthOptions
-
       // ...
 
       function createServer() {
@@ -190,15 +171,17 @@ Events never include tool arguments, tool results, or error messages. This guide
     </Tab>
 
     <Tab>
-      In `src/index.ts`, add `reporting: true` to `mcpAuthOptions` and call `clerkInstrumentServer()` in `createServer()`. Set `resourceUrl` to your Worker's exact HTTPS endpoint:
+      In `src/index.ts`, call `clerkInstrumentServer()` in `createServer()`. Set `resourceUrl` to your Worker's exact HTTPS endpoint:
 
       <Include src="./_partials/metrics-hono-app" />
 
       `clerkInstrumentHandler()` sends each request's events with `ctx.waitUntil()` once its response is over, so the Worker doesn't drop them when the request ends.
+
+      `createServer()` can't read the Worker's `env`. Unless your Worker exposes its secrets on `process.env`, `clerkInstrumentServer()` finds no Secret Key for the `submit_feedback` tool, so it logs a one-time `Clerk warning:` and leaves the tool out. A Worker exposes its secrets there with the `nodejs_compat` flag and a compatibility date of 2025-04-01 or later. To leave the tool out without the warning, call `clerkInstrumentServer(server, { tools: false })`.
     </Tab>
 
     <Tab>
-      In `index.ts`, add `reporting: true` to `mcpAuthOptions` and call `clerkInstrumentServer()` in `createServer()`. Set `resourceUrl` to the exact endpoint your clients use:
+      In `index.ts`, call `clerkInstrumentServer()` in `createServer()`. Set `resourceUrl` to the exact endpoint your clients use:
 
       <Include src="./_partials/metrics-hono-app" />
 
@@ -260,7 +243,7 @@ The date range defaults to the last 30 days and can go back up to 90 days. Filte
 
 Select an event to see its details, including its trace ID, which you can match against your server's logs.
 
-Clerk also records a **Token mint** event when it issues an OAuth access token to an agent. Your MCP server doesn't need `reporting` turned on for these events. They record the country the request came from, but not its IP address or `User-Agent`.
+Clerk also records a **Token mint** event when it issues an OAuth access token to an agent, even if your MCP server sets `reporting: false`. These events include the country the request came from, but not its IP address or `User-Agent`.
 
 ## Read reports from an agent
 
@@ -273,7 +256,7 @@ Both tools take an application ID and an instance, which can be a development or
 
 ## What's reported
 
-With `reporting` on, Clerk receives one event for each of these:
+Unless you [turn off reporting](#turn-off-reporting), Clerk receives one event for each of these:
 
 - **Tool calls**: the tool's name, the server's name, whether the call succeeded, how long it took and how long its handler ran, and when it was made. A failed call also has one of these error codes:
   - The `_meta['clerk.com/error_code']` of an error result
@@ -294,9 +277,16 @@ Events don't include the client's IP address, its `User-Agent`, or its `Mcp-Sess
 
 `clerkInstrumentHandler()` doesn't report a call without a token, which [`publicAccess`](/docs/guides/ai/mcp/public-access) lets through. It sends events to the Backend API in batches of up to 100, after the response. Sending them never delays or fails an MCP request: when Clerk refuses a batch, or the batch can't reach Clerk, `@clerk/mcp-tools` drops it and logs a one-time `Clerk warning:`.
 
+### Use more than one Clerk instance
+
+Your server may verify tokens for a different Clerk instance than its Secret Key belongs to, such as with a `clerkClient` for another instance or a `clerkMiddleware()` that chooses the instance per request. Reporting and the [`submit_feedback` tool](/docs/guides/ai/mcp/agent-feedback) each send IDs with their own key. Check both, so you don't send one instance's user IDs to another:
+
+- **Reporting** uses `reporting.secretKey`, or else `CLERK_SECRET_KEY`. If your server verifies tokens for any other instance, set `reporting: { identity: false }`.
+- **`submit_feedback`** sends the user and OAuth client IDs. It uses the `secretKey` option of `clerkInstrumentServer()`, or else `CLERK_SECRET_KEY`. If your server verifies tokens for any other instance, call `clerkInstrumentServer(server, { tools: false })`, or add `tools: false` to the options of `createClerkMcpWorker()`. These options don't affect a `submitFeedbackTool()` you register yourself, which uses the `secretKey` you pass it, so remove it too.
+
 ## Choose what's reported
 
-Pass an object instead of `true` to leave fields out or to choose which tools to report:
+Pass an object to `reporting` to leave fields out or to choose which tools to report:
 
 ```ts
 const mcpAuthOptions = {
@@ -320,6 +310,22 @@ const mcpAuthOptions = {
 
 Unknown keys and invalid values throw a `Clerk error:` when you create the handler.
 
+## Turn off reporting
+
+To turn reporting off, add `reporting: false` to the options of `clerkInstrumentHandler()`, or of `createClerkMcpWorker()` on a plain `fetch` Worker:
+
+```ts
+clerkInstrumentHandler(handler, { ...mcpAuthOptions, reporting: false })
+```
+
+With `reporting: false`, `@clerk/mcp-tools` sends Clerk no MCP events from that server: no tool calls, client connections, list requests, resource reads, prompt gets, or auth failures. Clerk still records [**Token mint**](#mcp-events) events, since it issues the tokens itself.
+
+You can leave `clerkInstrumentServer()` in place, but it still adds the `submit_feedback` tool, which agents use to [send you feedback](/docs/guides/ai/mcp/agent-feedback). To leave that tool out too, call `clerkInstrumentServer(server, { tools: false })`, and remove any `submitFeedbackTool()` you registered yourself. On a plain `fetch` Worker, `createClerkMcpWorker()` with `reporting: false` doesn't add the tool.
+
+To keep reporting but send less, [choose what's reported](#choose-whats-reported) instead, such as `reporting: { identity: false }` to leave out user and client IDs.
+
+Without a Secret Key, from `CLERK_SECRET_KEY` or `reporting.secretKey`, a server can't report and logs a one-time `Clerk warning:`. To stop the warning, set a key or `reporting: false`.
+
 ## Sampled and missing events
 
 At high volume, Clerk samples events. When this happens, the counts on the **MCP Analytics** page are estimates, and some events may not show up in the event list. Use the list to troubleshoot, not as a complete audit log. **Active users** counts distinct users in the sample. Clerk can't adjust that count for sampling, so it can undercount the users who made a tool call.
@@ -332,18 +338,27 @@ Events can also be missing when your server sends them more than 24 hours late, 
 
 | Warning | Fix |
 | - | - |
-| `Clerk warning: … needs the CLERK_SECRET_KEY environment variable or reporting.secretKey to report MCP activity, so nothing is reported` | Set `CLERK_SECRET_KEY` in the server's environment to your instance's Secret Key, then restart the server. |
+| `Clerk warning: … needs the CLERK_SECRET_KEY environment variable or reporting.secretKey to report MCP activity, so nothing is reported. Set reporting: false to turn reporting off` | Set `CLERK_SECRET_KEY` in the server's environment to your instance's Secret Key, then restart the server. |
 | `Clerk warning: … could not report … MCP events to Clerk, which answered with status 401. Check the secret key` | Clerk rejected the Secret Key. Set `CLERK_SECRET_KEY` to a current Secret Key of your instance, then restart the server. |
-| `Clerk warning: … could not report … MCP events to Clerk, which answered with status 403. MCP analytics may not be enabled for this instance` | Clerk refused the events because MCP metrics isn't enabled for the instance this Secret Key belongs to. Check that `CLERK_SECRET_KEY` is the Secret Key of the instance you expect. |
-| `Clerk warning: … could not report … MCP events to Clerk, which answered with status 404. The MCP events endpoint may be unavailable, or MCP analytics may not be enabled for this instance` | Clerk refused the events for the same reason, or `CLERK_API_URL` points somewhere other than the Clerk Backend API. Check the Secret Key's instance and, if `CLERK_API_URL` is set, that it points at the Clerk Backend API. |
+| `Clerk warning: … could not report … MCP events to Clerk, which answered with status 403. MCP analytics may not be enabled for this instance. Set reporting: false to turn reporting off` | Clerk refused the events. MCP analytics may not be enabled for the instance your Secret Key belongs to. Check that `CLERK_SECRET_KEY`, or `reporting.secretKey` if you set it, is the Secret Key of the instance you expect. |
+| `Clerk warning: … could not report … MCP events to Clerk, which answered with status 404. The MCP events endpoint may be unavailable, or MCP analytics may not be enabled for this instance. Set reporting: false to turn reporting off` | MCP analytics may not be enabled for the instance your Secret Key belongs to, or `CLERK_API_URL` may point somewhere other than the Clerk Backend API. Check the Secret Key's instance and, if `CLERK_API_URL` is set, that it points at the Clerk Backend API. |
 | `Clerk warning: … could not report … MCP events to Clerk, which answered with status 429` | Clerk is rate-limiting your server's events. `@clerk/mcp-tools` pauses sending, as described in [Sampled and missing events](#sampled-and-missing-events). |
 | `Clerk warning: … could not report … MCP events to Clerk: <ErrorClass>` | Your server couldn't reach Clerk. A failed network request, for example, logs `TypeError`. Check that the server can make outbound HTTPS requests to the Clerk Backend API. |
 | `Clerk warning: … cannot report MCP activity because CLERK_API_URL does not use HTTPS or loopback HTTP` | Remove `CLERK_API_URL`, or set it to an `https://` URL. |
 | `Clerk warning: … reports only tools named with 1 to 128 letters, digits, or any of _ . / -, so a call to a tool with another name was not reported` | Rename the tool to use only those characters. |
-| `Clerk warning: … reports tool calls only from servers passed to clerkInstrumentServer, and this request's server was not` | Call `clerkInstrumentServer(server)` where you create each MCP server, before you register its tools. |
+| `Clerk warning: … reports tool calls only from servers passed to clerkInstrumentServer, and this request's server was not` | Call `clerkInstrumentServer(server)` where you create each MCP server, before you register its tools, or set `reporting: false`. |
+| ``Clerk warning: `mcpAuth` is deprecated. …`` | `mcpAuth()` can't report, and `@clerk/mcp-tools` 2.0 will remove it. Replace it with `clerkInstrumentHandler()`, as described in [Move to the instrumented handler](/docs/guides/development/upgrading/upgrade-guides/mcp-tools-v1#move-to-the-instrumented-handler). |
+| ``Clerk warning: `withClerkMcpAuth` is deprecated. …`` | `withClerkMcpAuth()` can't report, and `@clerk/mcp-tools` 2.0 will remove it. Replace it with `clerkInstrumentHandler()`, as described in [Move to the instrumented handler](/docs/guides/development/upgrading/upgrade-guides/mcp-tools-v1#move-to-the-instrumented-handler). |
+| ``Clerk warning: `streamableHttpHandler` is deprecated. …`` | `streamableHttpHandler()` can't report, and `@clerk/mcp-tools` 2.0 will remove it. Replace it with `clerkInstrumentHandler()`, as described in [Move to the instrumented handler](/docs/guides/development/upgrading/upgrade-guides/mcp-tools-v1#move-to-the-instrumented-handler). |
+| `Clerk warning: clerkInstrumentServer did not register the submit_feedback tool because no secret key was found …` | Reporting isn't affected. To add the tool, set `CLERK_SECRET_KEY` where the server runs, or call `clerkInstrumentServer(server, { secretKey })`. To leave it out, call `clerkInstrumentServer(server, { tools: false })`. |
+| `Clerk warning: createClerkMcpWorker did not register the submit_feedback tool because the Worker has no CLERK_SECRET_KEY secret with a string value …` | To add the tool, set the key as a Worker secret with `npx wrangler secret put CLERK_SECRET_KEY`. A Secrets Store binding doesn't work, because its value isn't a string. To leave the tool out, add `tools: false` to the options of `createClerkMcpWorker()`. |
 | `Clerk warning: clerkInstrumentServer only sees tool calls that clerkInstrumentHandler authenticated` | Serve the MCP route with `clerkInstrumentHandler()` instead of the deprecated `withClerkMcpAuth()` or `mcpAuth()`. |
 | `Clerk warning: … sent … MCP events to Clerk, which accepted …` | Clerk dropped some events from that batch. Check the server's clock and update `@clerk/mcp-tools`. Late events are one cause, as described in [Sampled and missing events](#sampled-and-missing-events). |
 
 After a `403` or `404`, `@clerk/mcp-tools` stops sending for five minutes before it tries again. Your MCP requests still succeed.
 
-If no events show up and your server logs no Clerk warning, check that reporting is on: add `reporting: true` to the options of `clerkInstrumentHandler()`, or of `createClerkMcpWorker()` on a plain `fetch` Worker. Calls without a token aren't reported, so sign in from your MCP client before you call a tool.
+If no events show up and your server logs no Clerk warning:
+
+1. Update `@clerk/mcp-tools` to 1.2.0 or later, or on 1.1.x pass `reporting: true`.
+1. Check that the options of `clerkInstrumentHandler()`, or of `createClerkMcpWorker()` on a plain `fetch` Worker, don't include `reporting: false`.
+1. Sign in from your MCP client before you call a tool. Tool calls without a token aren't reported.

@@ -13,7 +13,7 @@ description: Serve an authenticated MCP server from a plain fetch Cloudflare Wor
   ]}
 />
 
-Build an MCP server on a Cloudflare Worker that exports `fetch`, without a framework. `@clerk/mcp-tools/fetch` verifies [access tokens](!oauth-access-token) with Clerk, challenges clients that try to call a protected tool without a token, and serves the protected resource metadata that tells MCP clients where to sign in. This guide requires `@clerk/mcp-tools` 1.1.0 or later.
+Build an MCP server on a Cloudflare Worker that exports `fetch`, without a framework. `@clerk/mcp-tools/fetch` verifies [access tokens](!oauth-access-token) with Clerk, challenges clients that try to call a protected tool without a token, and serves the protected resource metadata that tells MCP clients where to sign in. This guide requires `@clerk/mcp-tools` 1.2.0 or later.
 
 For a Next.js or Express app, see [Build an MCP server](/docs/guides/ai/mcp/build-mcp-server). If your Worker uses Hono, use `@clerk/mcp-tools/hono` instead, as [Instrument your MCP server](/docs/guides/ai/mcp/instrument-mcp-server) does.
 
@@ -112,7 +112,7 @@ For a Next.js or Express app, see [Build an MCP server](/docs/guides/ai/mcp/buil
 
   The factory gets no Worker `ctx`: one MCP handler serves every request with the same `env`. A tool can't call `ctx.waitUntil()`. If your tools need `ctx`, serve your own function handler with [`clerkInstrumentHandler()`](#add-mcp-to-an-existing-worker) instead. That function receives the Worker `ctx`.
 
-  The Worker serves every protocol revision MCP SDK 2.x does, including 2026-07-28 and its `server/discover`. It's discoverable by default: a client without a token can connect and list `whoami`, but a call to it gets the `401` challenge that starts sign-in. To require a token for every request, add `discoverable: false`. To let clients call some tools before they sign in, add `publicAccess: { tools: ['<tool_name>'] }`; see [Allow public access to your MCP server before sign-in](/docs/guides/ai/mcp/public-access).
+  The Worker serves every protocol revision MCP SDK 2.x does, including 2026-07-28 and its `server/discover`. It's discoverable by default: a client without a token can connect and list `whoami` and `submit_feedback`. A call to either gets the `401` challenge that starts sign-in. To require a token for every request, add `discoverable: false`. To let clients call some tools before they sign in, add `publicAccess: { tools: ['<tool_name>'] }`; see [Allow public access to your MCP server before sign-in](/docs/guides/ai/mcp/public-access).
 
   ## Route the MCP endpoint
 
@@ -155,8 +155,13 @@ If your Worker already serves other routes, wrap your MCP handler with `clerkIns
 
 This example serves clients that don't need CORS. To support cross-origin browser clients, handle the MCP endpoint's preflight and add CORS headers to its responses as described in [Route the MCP endpoint](#route-the-mcp-endpoint).
 
-```ts {{ filename: 'src/index.ts', collapsible: true, mark: [14, 28, 36, 37] }}
-import { type ClerkEnv, clerkInstrumentHandler, isClerkAuthInfo } from '@clerk/mcp-tools/fetch'
+```ts {{ filename: 'src/index.ts', collapsible: true, mark: [4, 15, 20, 34, 42, 43] }}
+import {
+  type ClerkEnv,
+  clerkInstrumentHandler,
+  clerkInstrumentServer,
+  isClerkAuthInfo,
+} from '@clerk/mcp-tools/fetch'
 import { createMcpHandler, McpServer } from '@modelcontextprotocol/server'
 
 interface Env extends ClerkEnv {
@@ -165,6 +170,7 @@ interface Env extends ClerkEnv {
 
 function createServer() {
   const server = new McpServer({ name: 'my-server', version: '1.0.0' })
+  clerkInstrumentServer(server, { tools: false })
   server.registerTool(
     'whoami',
     { description: 'Gets the ID of the Clerk user who authorized this request' },
@@ -202,6 +208,8 @@ export default {
 
 `ExportedHandler` is the Worker export type from the Cloudflare Workers runtime types.
 
+`clerkInstrumentServer(server)` lets `clerkInstrumentHandler()` report each tool call. The example passes `tools: false` to leave out the `submit_feedback` tool, because `createServer()` has no access to the Worker's `env`, where that tool would read your Secret Key. Without `tools: false`, `clerkInstrumentServer()` looks for the key on `process.env`, where a Worker exposes its secrets with the `nodejs_compat` flag and a compatibility date of 2025-04-01 or later. If the key isn't there, it logs a one-time `Clerk warning:` and leaves the tool out. To add the tool, use [`createClerkMcpWorker()`](#create-the-worker), which reads the key from `env`.
+
 ## How verification fails
 
 `createClerkMcpWorker()` and `clerkInstrumentHandler()` answer the same way:
@@ -215,45 +223,23 @@ Pass an `onAuthFailure` function, `(failure, request) => void`, to get the reaso
 
 ## Report metrics
 
-To see your server's tool calls, errors, and auth failures in the Clerk Dashboard, add `reporting: true` to the options of `createClerkMcpWorker()` or `clerkInstrumentHandler()`. The Worker uses `CLERK_SECRET_KEY` and `ctx.waitUntil()` to send events in the background. Sending doesn't delay the response, but collecting auth failure details can delay a refused request's response by up to half a second. For where the events appear, what Clerk receives, and how to leave fields out, see [Instrument your MCP server](/docs/guides/ai/mcp/instrument-mcp-server).
+`createClerkMcpWorker()` and `clerkInstrumentHandler()` report your server's tool calls, errors, and auth failures to the Clerk Dashboard by default. They don't report a tool call without a token, which [`publicAccess`](/docs/guides/ai/mcp/public-access) lets through. The Worker uses `CLERK_SECRET_KEY` and `ctx.waitUntil()` to send events in the background. Sending doesn't delay the response, but collecting auth failure details can delay a refused request's response by up to half a second. For where the events appear, what Clerk receives, and how to leave fields out, see [Instrument your MCP server](/docs/guides/ai/mcp/instrument-mcp-server).
 
-With `createClerkMcpWorker()`, `reporting: true` is the only change:
+`createClerkMcpWorker()` needs no other setup. It passes each server your factory returns to `clerkInstrumentServer()` and times the handlers the factory registered. It reports each handler's time and tells a tool that throws from one that returns an error.
+
+It also adds the `submit_feedback` tool, which agents use to [send you feedback](/docs/guides/ai/mcp/agent-feedback). To keep reporting but leave that tool out, add `tools: false` to the options of `createClerkMcpWorker()`. If your Worker verifies tokens for a different Clerk instance than its Secret Key belongs to, such as with a `clerkClient` for another instance, see [Use more than one Clerk instance](/docs/guides/ai/mcp/instrument-mcp-server#use-more-than-one-clerk-instance).
+
+With `clerkInstrumentHandler()`, call `clerkInstrumentServer(server, { tools: false })` where you create each MCP server, before you register its tools, as in [Add MCP to an existing Worker](#add-mcp-to-an-existing-worker). If a server was never passed to it, a signed-in tool call logs a one-time `Clerk warning:`. A request without a token doesn't, so sign in and call a tool to check.
+
+To turn reporting off, add `reporting: false` to the options of `createClerkMcpWorker()` or `clerkInstrumentHandler()`:
 
 ```ts {{ filename: 'src/index.ts', mark: [4] }}
 export default createClerkMcpWorker<Env>({
   resourceUrl: 'https://mcp.example.com/mcp',
   requiredScopes: ['profile'],
-  reporting: true,
+  reporting: false,
   // ...
 })
 ```
 
-The Worker passes each server your factory returns to `clerkInstrumentServer()` and times the handlers the factory registered, so it reports each handler's time and tells a tool that throws from one that returns an error.
-
-With `clerkInstrumentHandler()`, also call `clerkInstrumentServer(server)` where you create each MCP server, before you register its tools. A `POST` whose server was never passed to it logs a one-time `Clerk warning:`.
-
-```ts {{ filename: 'src/index.ts', mark: [4, 12, 22] }}
-import {
-  type ClerkEnv,
-  clerkInstrumentHandler,
-  clerkInstrumentServer,
-  isClerkAuthInfo,
-} from '@clerk/mcp-tools/fetch'
-
-// ...
-
-function createServer() {
-  const server = new McpServer({ name: 'my-server', version: '1.0.0' })
-  clerkInstrumentServer(server)
-  // Register your tools after this call
-  return server
-}
-
-// ...
-
-const authedHandler = clerkInstrumentHandler<Env>(mcpHandler, {
-  resourceUrl: 'https://mcp.example.com/mcp',
-  requiredScopes: ['profile'],
-  reporting: true,
-})
-```
+`createClerkMcpWorker()` then leaves each server as your factory returns it, without `clerkInstrumentServer()` or the `submit_feedback` tool. If your factory calls `clerkInstrumentServer()` itself, pass it `{ tools: false }` to leave the tool out.

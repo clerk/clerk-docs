@@ -49,17 +49,29 @@ In the above example, 1800 seconds (or 30 minutes) are left until they are able 
 The admin might have [configured](/docs/guides/protect/user-lockout#settings) a custom lockout duration (e.g., 45 minutes).
 Thus, 15 minutes after one has been locked, 30 minutes will still remain until the lockout lapses.
 
-The Frontend SDK does not currently expose `lockout_expires_in_seconds` in the error's `meta` property. Instead, render the error's `longMessage`, which includes how long the user must wait before trying again.
+The Frontend SDK exposes this value as `lockoutExpiresInSeconds` in the error's `meta` property, so you can show your own message or countdown. This requires `@clerk/clerk-js` v6.50.1 or higher, which most Clerk SDKs load automatically. The Expo, Chrome Extension, and Electron SDKs bundle it, so update to `@clerk/expo` v4.18.1 or higher, `@clerk/chrome-extension` v3.1.120 or higher, or `@clerk/electron` v0.1.25 or higher. If you installed `@clerk/clerk-js` directly, update that package.
+
+If the lockout has no expiry, `lockoutExpiresInSeconds` is `undefined`. In that case, render the error's `longMessage`, which tells the user to contact support.
+
+The following example checks the `error` returned by a `signIn` method, such as [`signIn.password()`](/docs/reference/objects/sign-in-future#password).
 
 ```tsx {{ filename: 'app/sign-in/[[...sign-in]]/page.tsx' }}
 import { isClerkAPIResponseError } from '@clerk/nextjs/errors'
 
-if (isClerkAPIResponseError(error)) {
+if (error && isClerkAPIResponseError(error)) {
   const userLockedError = error.errors.find(({ code }) => code === 'user_locked')
 
   if (userLockedError) {
-    // Display the message in your UI
-    console.log(userLockedError.longMessage)
+    const secondsLeft = userLockedError.meta?.lockoutExpiresInSeconds
+
+    if (secondsLeft !== undefined) {
+      // Display the message in your UI
+      const minutesLeft = Math.max(1, Math.ceil(secondsLeft / 60))
+      const timeLeft = minutesLeft === 1 ? '1 minute' : `${minutesLeft} minutes`
+      console.log(`Your account is locked. Try again in ${timeLeft}.`)
+    } else {
+      console.log(userLockedError.longMessage)
+    }
   }
 }
 ```
@@ -137,6 +149,7 @@ export default function SignInForm() {
         },
       })
     } else if (
+      error &&
       isClerkAPIResponseError(error) &&
       error.errors.some(({ code }) => code === 'form_password_compromised')
     ) {

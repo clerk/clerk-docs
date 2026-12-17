@@ -289,14 +289,16 @@ If you have [account lockout](/docs/guides/protect/user-lockout) enabled on your
 
 ```json
 {
-  "error": {
-    "message": "Account locked",
-    "long_message": "Your account is locked. You will be able to try again in 30 minutes. For more information, contact support.",
-    "code": "user_locked",
-    "meta": {
-      "lockout_expires_in_seconds": 1800
+  "errors": [
+    {
+      "message": "Account locked",
+      "long_message": "Your account is locked. You will be able to try again in 30 minutes. For more information, contact support.",
+      "code": "user_locked",
+      "meta": {
+        "lockout_expires_in_seconds": 1800
+      }
     }
-  }
+  ]
 }
 ```
 
@@ -305,6 +307,8 @@ In the above example, 1800 seconds (or 30 minutes) are left until they are able 
 
 The admin might have [configured](/docs/guides/protect/user-lockout#settings) a custom lockout duration (e.g., 45 minutes).
 Thus, 15 minutes after one has been locked, 30 minutes will still remain until the lockout lapses.
+
+If the lockout has no expiry, the API leaves out `meta`. In that case, render the error's `longMessage`, which tells the user to contact support.
 
 You can opt to render the error message returned as-is or format the supplied `lockout_expires_in_seconds` value as per your liking in your own custom error message.
 
@@ -319,7 +323,7 @@ import java.time.format.FormatStyle
 import kotlinx.serialization.json.jsonPrimitive
 
 val clerkError = error.error?.errors?.firstOrNull()
-val meta = error.error?.meta
+val meta = clerkError?.meta
 
 if (clerkError?.code == "user_locked") {
   val lockoutExpiresAt =
@@ -336,7 +340,14 @@ if (clerkError?.code == "user_locked") {
           .format(DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM))
       }
 
-  Log.d("ErrorHandlingSignIn", "Your account is locked. Try again at $lockoutExpiresAt")
+  val message =
+    if (lockoutExpiresAt != null) {
+      "Your account is locked. Try again at $lockoutExpiresAt"
+    } else {
+      clerkError.longMessage
+    }
+
+  Log.d("ErrorHandlingSignIn", message.orEmpty())
 }
 ```
 
@@ -346,13 +357,15 @@ If you have marked a user's password as compromised and the user has another way
 
 ```json
 {
-  "error": {
-    "long_message": "Your password may be compromised. To protect your account, please continue with an alternative sign-in method. You will be required to reset your password after signing in.",
-    "code": "form_password_compromised",
-    "meta": {
-      "name": "param"
+  "errors": [
+    {
+      "long_message": "Your password may be compromised. To protect your account, please continue with an alternative sign-in method. You will be required to reset your password after signing in.",
+      "code": "form_password_compromised",
+      "meta": {
+        "param_name": "password"
+      }
     }
-  }
+  ]
 }
 ```
 

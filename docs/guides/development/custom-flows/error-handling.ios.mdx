@@ -152,14 +152,16 @@ If you have [account lockout](/docs/guides/protect/user-lockout) enabled on your
 
 ```json
 {
-  "error": {
-    "message": "Account locked",
-    "long_message": "Your account is locked. You will be able to try again in 30 minutes. For more information, contact support.",
-    "code": "user_locked",
-    "meta": {
-      "lockout_expires_in_seconds": 1800
+  "errors": [
+    {
+      "message": "Account locked",
+      "long_message": "Your account is locked. You will be able to try again in 30 minutes. For more information, contact support.",
+      "code": "user_locked",
+      "meta": {
+        "lockout_expires_in_seconds": 1800
+      }
     }
-  }
+  ]
 }
 ```
 
@@ -168,6 +170,8 @@ In the above example, 1800 seconds (or 30 minutes) are left until they are able 
 
 The admin might have [configured](/docs/guides/protect/user-lockout#settings) a custom lockout duration (e.g., 45 minutes).
 Thus, 15 minutes after one has been locked, 30 minutes will still remain until the lockout lapses.
+
+If the lockout has no expiry, the API leaves out `meta`. In that case, render the error's `longMessage`, which tells the user to contact support.
 
 You can opt to render the error message returned as-is or format the supplied `lockout_expires_in_seconds` value as per your liking in your own custom error message.
 
@@ -179,11 +183,14 @@ import ClerkKit
 do {
   try await clerk.auth.signInWithPassword(identifier: email, password: password)
 } catch let clerkError as ClerkAPIError where clerkError.code == "user_locked" {
-  let remainingSeconds = clerkError.meta?["lockout_expires_in_seconds"]?.doubleValue ?? 0
-  let lockoutExpiresAt = Date().addingTimeInterval(remainingSeconds)
-  let formattedDate = lockoutExpiresAt.formatted(date: .abbreviated, time: .shortened)
+  if let remainingSeconds = clerkError.meta?["lockout_expires_in_seconds"]?.doubleValue {
+    let lockoutExpiresAt = Date().addingTimeInterval(remainingSeconds)
+    let formattedDate = lockoutExpiresAt.formatted(date: .abbreviated, time: .shortened)
 
-  print("Your account is locked, you will be able to try again at \(formattedDate)")
+    print("Your account is locked, you will be able to try again at \(formattedDate)")
+  } else {
+    print(clerkError.longMessage ?? "Your account is locked.")
+  }
 }
 ```
 
@@ -193,13 +200,15 @@ If you have marked a user's password as compromised and the user has another way
 
 ```json
 {
-  "error": {
-    "long_message": "Your password may be compromised. To protect your account, please continue with an alternative sign-in method. You will be required to reset your password after signing in.",
-    "code": "form_password_compromised",
-    "meta": {
-      "name": "param"
+  "errors": [
+    {
+      "long_message": "Your password may be compromised. To protect your account, please continue with an alternative sign-in method. You will be required to reset your password after signing in.",
+      "code": "form_password_compromised",
+      "meta": {
+        "param_name": "password"
+      }
     }
-  }
+  ]
 }
 ```
 

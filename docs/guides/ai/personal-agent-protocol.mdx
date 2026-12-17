@@ -1,11 +1,11 @@
 ---
 title: Personal Agent Protocol
-description: Let personal agents open a browser session that's signed in as one of your users, with the Personal Agent Protocol (Poppy).
+description: Use the Personal Agent Protocol (Poppy) to help agents find your browser session endpoint, MCP servers, and OpenAPI documents.
 ---
 
-The [Personal Agent Protocol (Poppy)](https://personalagentprotocol.org) is an open protocol that lets companies decide what agents can do, and lets people decide what their agent can do for them. Clerk supports one part of it so far: giving a person's agent a browser session that's signed in as them, so the agent can use your application. Clerk will support more of the protocol over time.
+The [Personal Agent Protocol (Poppy)](https://personalagentprotocol.org) lets a user's personal agent discover how to interact with your application. With Clerk, an agent can open a browser session signed in as that user, with their approval.
 
-To turn it on, enable Clerk's browser session endpoint, then serve a `poppy.json` file so agents can find it.
+Enable Clerk's browser session endpoint, then serve a public `poppy.json` file so agents can find the endpoint. You can also list your APIs in the same file.
 
 > [!IMPORTANT]
 > Before you enable browser sessions, [restrict what agent sessions can do in your app](/docs/guides/ai/restrict-agent-sessions).
@@ -19,32 +19,164 @@ To turn it on, enable Clerk's browser session endpoint, then serve a `poppy.json
 
   ## Serve `poppy.json`
 
-  Agents look for your browser session endpoint in a `poppy.json` file at `/.well-known/poppy.json` on your app's root domain.
+  Agents look for two public discovery URLs on the same domain.
+
+  - `GET /.well-known/poppy.json` returns the browser session endpoint you enabled and any APIs you list.
+  - `GET /.well-known/oauth-protected-resource` returns OAuth metadata for your app, including the resource URL, authorization server, and supported scopes.
+
+  Serve both URLs on the domain that Clerk sets as `organization.domain` in `poppy.json`. Under [Poppy's discovery rules](https://personalagentprotocol.org/docs/1.0/spec#discovery), this value must match the host that serves the file after any redirects.
+
+  For example, if your app runs on `app.example.com`, serve both URLs on the root domain `example.com` by default. If another app serves `example.com`, proxy both URLs to your app. A redirect to `app.example.com` doesn't work, because it changes the final host.
+
+  If you configured your app as a [secondary application](/docs/guides/development/deployment/changing-domains), serve both URLs on `app.example.com` instead.
+
+  <If sdk={["astro", "nextjs", "nuxt", "tanstack-react-start"]}>
+    Clerk middleware serves both URLs before authentication. You don't need to create routes for them.
+  </If>
+
+  <If sdk="astro">
+    In `src/middleware.ts`, pass `poppy: true` to [`clerkMiddleware()`](/docs/reference/astro/clerk-middleware). This requires `@clerk/astro` 4.2.0 or later. Your app also needs [on-demand rendering](https://docs.astro.build/en/guides/on-demand-rendering/), because the middleware must run when an agent requests `poppy.json`.
+
+    ```ts {{ filename: 'src/middleware.ts' }}
+    import { clerkMiddleware } from '@clerk/astro/server'
+
+    export const onRequest = clerkMiddleware({ poppy: true })
+    ```
+  </If>
 
   <If sdk="nextjs">
-    In `@clerk/nextjs` 7.10.0 or later, `clerkMiddleware()` serves the file for you when you set the `poppy` option:
+    In `proxy.ts`, pass `poppy: true` to [`clerkMiddleware()`](/docs/reference/nextjs/clerk-middleware). This requires `@clerk/nextjs` 7.10.0 or later. If you use a custom matcher, ensure it includes both discovery URLs.
 
     ```ts {{ filename: 'proxy.ts' }}
     import { clerkMiddleware } from '@clerk/nextjs/server'
 
-    export default clerkMiddleware({
-      poppy: true,
-    })
+    export default clerkMiddleware({ poppy: true })
     ```
 
     If you're using Next.js ≤15, the file is `middleware.ts` instead of `proxy.ts`.
   </If>
 
-  <If notSdk="nextjs">
-    Clerk doesn't have a helper that serves the file for your framework yet. Get its contents from Clerk's Backend API, and serve the `data` field of the response at `/.well-known/poppy.json`. Cache the response for at least 10 minutes.
+  <If sdk="nuxt">
+    In `nuxt.config.ts`, set `clerk.poppy` to `true`. This requires `@clerk/nuxt` 3.2.0 or later. The [Clerk module](/docs/reference/nuxt/integration) registers the server middleware automatically.
 
-    The following request gets the file's contents:
+    ```ts {{ filename: 'nuxt.config.ts' }}
+    export default defineNuxtConfig({
+      modules: ['@clerk/nuxt'],
+      clerk: { poppy: true },
+    })
+    ```
+  </If>
 
-    ```bash {{ filename: 'terminal' }}
+  <If sdk="tanstack-react-start">
+    In `src/start.ts`, pass `poppy: true` to [`clerkMiddleware()`](/docs/reference/tanstack-react-start/clerk-middleware). This requires `@clerk/tanstack-react-start` 1.8.0 or later. TanStack Start doesn't add its default cross-site request forgery (CSRF) middleware when this file exists, so add it explicitly to protect server functions.
+
+    ```ts {{ filename: 'src/start.ts' }}
+    import { clerkMiddleware } from '@clerk/tanstack-react-start/server'
+    import { createCsrfMiddleware, createStart } from '@tanstack/react-start'
+
+    const csrfMiddleware = createCsrfMiddleware({
+      filter: (ctx) => ctx.handlerType === 'serverFn',
+    })
+
+    export const startInstance = createStart(() => ({
+      requestMiddleware: [csrfMiddleware, clerkMiddleware({ poppy: true })],
+    }))
+    ```
+  </If>
+
+  <If notSdk={["astro", "nextjs", "nuxt", "tanstack-react-start"]}>
+    Get the file's contents from Clerk's Backend API and serve the `data` field of the response at `/.well-known/poppy.json`. Cache the response for at least 10 minutes.
+
+    Send the following request from your server with your [Secret Key](!secret-key).
+
+    ```sh {{ filename: 'terminal' }}
     curl https://api.clerk.com/v1/artifacts/well-known-poppy \
       -H "Authorization: Bearer {{secret}}"
     ```
 
     In JavaScript, `clerkClient.artifacts.getPoppyJson()` from `@clerk/backend` 3.29.0 or later returns the `data` field for you.
+
+    Clerk's `poppy.json` includes `auth.issuer`, so [Poppy also requires OAuth metadata](https://personalagentprotocol.org/docs/1.0/spec#oauth-server). At `/.well-known/oauth-protected-resource`, serve the following JSON. Replace the placeholders with values from `poppy.json`. For `scopes_supported`, list each key in `auth.scopes` as a separate string.
+
+    ```json
+    {
+      "resource": "https://<organization.domain>",
+      "resource_name": "<organization.name>",
+      "authorization_servers": ["<auth.issuer>"],
+      "scopes_supported": ["<scope>"],
+      "bearer_methods_supported": ["header"]
+    }
+    ```
+  </If>
+
+  ## List your APIs
+
+  Add your APIs to `poppy.json` so agents can find them. Each URL you list becomes public, but your server still controls access. To protect a Model Context Protocol (MCP) server, see [Build and authenticate an MCP server](/docs/guides/ai/mcp/build-mcp-server).
+
+  <If notSdk={["astro", "nextjs", "nuxt", "tanstack-react-start"]}>
+    Before you serve the `data` object as `poppy.json`, add a top-level `apis` array to it. Keep the other fields unchanged.
+  </If>
+
+  <If sdk={["astro", "nextjs", "nuxt", "tanstack-react-start"]}>
+    Add an `apis` array to the `poppy` option.
+
+    <If sdk="nextjs">
+      The `apis` array requires `@clerk/nextjs` 7.15.0 or later.
+    </If>
+
+    In the same file, define the following object above the `export`. Then replace `poppy: true` with `poppy`.
+
+    ```ts
+    const poppy = {
+      apis: [
+        {
+          type: 'mcp',
+          url: 'https://mcp.example.com/mcp',
+          description: 'Look up orders and track shipments.',
+        },
+        {
+          type: 'openapi',
+          url: 'https://api.example.com/openapi.json',
+          description: 'Check product availability and prices.',
+        },
+      ],
+    }
+    ```
+
+    A nonempty list replaces only the `apis` field in your app's `poppy.json`. If a URL appears more than once, the last entry wins. A trailing slash makes a URL distinct.
+  </If>
+
+  Each [API entry](https://personalagentprotocol.org/docs/1.0/spec#apis) requires three fields.
+
+  | Field | What to provide |
+  | - | - |
+  | `description` | Briefly describe the tasks the API supports so an agent can decide when to use it. |
+  | `type` | Use `mcp` for an MCP server or `openapi` for an OpenAPI document. |
+  | `url` | Use the full HTTPS URL of the MCP endpoint or the OpenAPI document itself. |
+
+  ## Verify discovery
+
+  After you deploy with your production keys, replace `<domain>` with the domain where you serve both URLs. Fetch `poppy.json` and print the final URL after any HTTPS redirects.
+
+  ```sh {{ filename: 'terminal' }}
+  curl -fsSL --proto '=https' -w '\n%{url_effective}\n' 'https://<domain>/.well-known/poppy.json'
+  ```
+
+  - Check that the final URL is exactly `https://<organization.domain>/.well-known/poppy.json`.
+  - Check that `web.browser_session_endpoint` points to Clerk's browser session endpoint.
+  - If you listed APIs, check that the top-level `apis` array contains the URLs and descriptions you configured.
+
+  Fetch the OAuth metadata using the value of `organization.domain` for `<domain>`.
+
+  ```sh {{ filename: 'terminal' }}
+  curl -fsS 'https://<domain>/.well-known/oauth-protected-resource'
+  ```
+
+  Check that `resource` is exactly `https://<domain>` and `authorization_servers` includes the `auth.issuer` value from `poppy.json`.
+
+  If either request returns a 404 or 500 error, check that you [enabled the browser session endpoint](#enable-the-browser-session-endpoint).
+
+  <If sdk="astro">
+    If either discovery URL returns a 404 page, check whether your adapter serves a prerendered 404 before [Astro middleware runs](https://docs.astro.build/en/guides/middleware/#error-pages). Render your custom 404 page on demand so the requests reach Clerk.
   </If>
 </Steps>

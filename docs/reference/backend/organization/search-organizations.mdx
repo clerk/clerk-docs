@@ -1,0 +1,101 @@
+---
+title: '`searchOrganizations()`'
+description: Use the searchOrganizations() method to page through Organizations with a cursor and filter them by metadata.
+---
+
+> [!IMPORTANT]
+> `searchOrganizations()` requires `@clerk/backend` 3.41.0 or later.
+
+<Typedoc src="backend/organization-api/methods/search-organizations" />
+
+## Usage
+
+<Include src="_partials/backend/usage" />
+
+### Basic
+
+```tsx
+const { data, cursor } = await clerkClient.organizations.searchOrganizations()
+```
+
+### Page through Organizations
+
+Cursor pagination moves forward only and supports ordering by `created_at` (`'created_at'`, `'+created_at'`, or `'-created_at'`, the default). Request the first page without a cursor. For each following page, pass `cursor.startingAfter` as `startingAfter`. `cursor.hasNextPage` tells you whether more Organizations follow the current page.
+
+The following example gets the Organizations created most recently, then the next page:
+
+```tsx
+const firstPage = await clerkClient.organizations.searchOrganizations({
+  limit: 100,
+  orderBy: '-created_at',
+})
+
+if (firstPage.cursor.startingAfter) {
+  const nextPage = await clerkClient.organizations.searchOrganizations({
+    limit: 100,
+    orderBy: '-created_at',
+    startingAfter: firstPage.cursor.startingAfter,
+  })
+}
+```
+
+When you page through Organizations:
+
+- Keep `limit`, `orderBy`, and every filter the same across requests.
+- If the cursor Organization is deleted before the next request, that request fails with a `422` error. To resume, restart without `startingAfter` and skip the IDs you've already processed.
+
+### Retrieve every Organization
+
+To export, sync, or read all of your Organizations, page forward until `cursor.startingAfter` is `null`. Set `limit` to an integer from 1 to 500.
+
+The following example gets Organizations one at a time without holding the entire list in memory:
+
+```tsx
+async function* listAllOrganizations() {
+  let startingAfter: string | undefined
+
+  while (true) {
+    const { data, cursor } = await clerkClient.organizations.searchOrganizations({
+      limit: 500,
+      orderBy: '+created_at',
+      startingAfter,
+    })
+    yield* data
+
+    if (!cursor.startingAfter) return
+    startingAfter = cursor.startingAfter
+  }
+}
+
+for await (const organization of listAllOrganizations()) {
+  // Replace this with your export or sync logic.
+  console.log(organization.id)
+}
+```
+
+The export can miss Organizations created after it gets the last page.
+
+### Filter by metadata
+
+Use `metadata` to get the Organizations whose [public or private metadata](/docs/guides/organizations/metadata) matches the filters you pass. Pass up to 10 filters. An Organization must match all of them. See the [`OrganizationSearchMetadataFilter` object](/docs/reference/backend/types/backend-organization-search-metadata-filter) for the filter properties.
+
+Keys and values are case-sensitive. If a key holds an array, `equals` matches any item in it. A negated `equals` filter matches only Organizations that have the key with a different value. Pass boolean and numeric values as strings, such as `'true'` and `'250'`.
+
+The following example gets the Organizations on the `enterprise` plan that have a Stripe customer ID in their private metadata and don't have an `onboarding.completed` key in their public metadata:
+
+```tsx
+const { data, cursor } = await clerkClient.organizations.searchOrganizations({
+  limit: 50,
+  metadata: [
+    { scope: 'public', key: 'plan', match: 'equals', value: 'enterprise' },
+    { scope: 'private', key: 'stripeCustomerId', match: 'exists' },
+    { scope: 'public', key: 'onboarding.completed', match: 'exists', negate: true },
+  ],
+})
+```
+
+To get the next page, pass the same `metadata` with `startingAfter`, as described in [Page through Organizations](#page-through-organizations).
+
+## Backend API (BAPI) endpoint
+
+This method in the SDK is a wrapper around the BAPI endpoint `GET/organizations` with `pagination=cursor`. See the [BAPI reference](/docs/reference/backend-api/tag/organizations/GET/organizations){{ target: '_blank' }} for more information.

@@ -239,20 +239,23 @@ async function main() {
         'guides/development/webhooks/loops.mdx': ['doc-not-in-manifest'],
       },
       typedoc: {
+        // Enterprise connection test-run TypeDoc links target reference pages that do not exist yet.
+        // These generated fragments are not embedded; remove the ignores when the pages are added.
+        'backend/enterprise-connection-api/enterprise-connection-api.mdx': ['link-doc-not-found'],
+        'backend/enterprise-connection-api/methods/get-enterprise-connection-test-run-list.mdx': ['link-doc-not-found'],
+        'backend/enterprise-connection-test-run-log.mdx': ['link-doc-not-found'],
+        'backend/enterprise-connection-test-run-oauth-payload.mdx': ['link-doc-not-found'],
+        'backend/enterprise-connection-test-run-parsed-user-info.mdx': ['link-doc-not-found'],
+        'backend/enterprise-connection-test-run-saml-payload.mdx': ['link-doc-not-found'],
+        'backend/enterprise-connection-test-run.mdx': ['link-doc-not-found'],
         'react/use-o-auth-device-verification-return.mdx': ['link-doc-not-found'],
         'react/use-o-auth-device-verification.mdx': ['link-doc-not-found'],
         'shared/o-auth-application-namespace.mdx': ['link-doc-not-found'],
         'shared/use-o-auth-device-verification-return.mdx': ['link-doc-not-found'],
         'shared/use-o-auth-device-verification.mdx': ['link-doc-not-found'],
 
-        // JSDoc in clerk/javascript still links to the pre-Protect guides/secure/* paths.
-        // Redirects keep those URLs working; remove these once the upstream JSDoc is updated (PROT-1140).
-        'backend/create-user-params.mdx': ['link-doc-not-found'],
-        'backend/user.mdx': ['link-doc-not-found'],
-        'backend/user-api/user-api.mdx': ['link-doc-not-found'],
-        'backend/user-api/methods/create-user.mdx': ['link-doc-not-found'],
-        'backend/user-api/methods/lock-user.mdx': ['link-doc-not-found'],
-        'backend/user-api/methods/unlock-user.mdx': ['link-doc-not-found'],
+        // Device Trust JSDoc still links to the pre-Protect guides/secure/* path.
+        // A redirect keeps the URL working; remove these once the upstream JSDoc is updated (PROT-1140).
         'shared/client-resource/properties.mdx': ['link-doc-not-found'],
         'shared/sign-in-future-resource/properties.mdx': ['link-doc-not-found'],
       },

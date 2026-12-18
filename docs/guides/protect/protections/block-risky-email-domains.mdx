@@ -1,6 +1,6 @@
 ---
 title: Block risky email domains
-description: Block sign-ups from email domains that Clerk rates as risky.
+description: Block sign-ups from newly registered email domains.
 ---
 
 {/* PROT-825 per-protection pass. Internal notes and open decisions are in the PR description, not
@@ -9,13 +9,15 @@ description: Block sign-ups from email domains that Clerk rates as risky.
 > [!NOTE]
 > This protection requires the [Business plan](/pricing), and it's off by default.
 
-Bad actors who create fake accounts in bulk often use email domains that were set up for abuse. This protection blocks sign-ups from email domains that Clerk rates as risky.
+Bad actors who create fake accounts in bulk often register new email domains to do it. This protection blocks sign-ups from newly registered email domains. The **Protection level** you choose sets the cutoff.
 
 ## What it blocks
 
-A sign-up is blocked when Clerk rates the domain of its email address as risky at the **Protection level** you choose. Higher levels block more domains. This protection catches many risky domains, but not all of them.
+Today, Clerk judges an email domain's risk by its registration date. When someone signs up with an email address, Clerk looks up the address's domain registration date. If the domain is newer than your **Protection level** allows, this protection blocks the sign-up. See [Settings](#settings) for each level's cutoff.
 
-This protection checks the email address as soon as it's entered.
+This protection stops blocking a domain once it reaches the cutoff. For example, at **Medium**, a domain registered at noon UTC on March 1 stops being blocked at noon UTC on March 31.
+
+This protection checks the email address as soon as Clerk receives it.
 
 This protection applies to sign-ups only. It never affects a sign-in. A sign-up without an email address, such as one using only a phone number, isn't affected.
 
@@ -29,19 +31,21 @@ Each blocked sign-up appears as a `protect.sign_up.blocked` event in [Applicatio
 
 | Setting | Default | Description |
 | - | - | - |
-| **Protection level** | Medium | How risky an email domain has to look before sign-ups that use it are blocked. |
+| **Protection level** | Medium | How recently an email domain can have been registered before sign-ups that use it are blocked. |
 
-Each level blocks more domains than the one before it:
+Each level blocks domains registered within a longer window than the one before it:
 
-- **Low** blocks only the riskiest domains.
-- **Medium** blocks risky domains. It's recommended for most applications.
-- **High** also blocks some domains used by new businesses.
-- **Very high** also blocks many domains used by new businesses. Use it during an attack.
+| Protection level | Blocks domains registered in the last |
+| - | - |
+| Low | 7 days |
+| Medium | 30 days |
+| High | 90 days |
+| Very high | 365 days |
 
 ## How it works with other protections
 
-This protection isn't a list of disposable email providers, and many temporary-inbox services pass it. To block those, turn on [Block disposable email addresses](/docs/guides/protect/protections/block-disposable-email-addresses).
+This protection isn't a list of disposable email providers, and temporary-inbox services can use domains older than your cutoff. To block known disposable email addresses, turn on [Block disposable email addresses](/docs/guides/protect/protections/block-disposable-email-addresses).
 
 ## Before you enable it
 
-- **Higher levels block some real customers.** At **High** and **Very high**, sign-ups from some newly founded businesses are blocked too. Start with **Medium**, and raise the **Protection level** while you're under attack.
+- **New businesses use new domains.** If a real user's company recently registered its domain, this protection blocks that user's sign-up until the domain reaches your **Protection level**'s cutoff.

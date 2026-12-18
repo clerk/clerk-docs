@@ -37,6 +37,7 @@ export interface SocialConnectionGuide {
   introProvider: string
   protocol: Protocol
   setupProvider: string
+  testPartial?: string
   titleProvider: string
 }
 
@@ -71,6 +72,7 @@ interface ProviderConfig {
   introConnector?: 'with' | 'via'
   protocol?: Protocol
   setupProvider?: string
+  testPartial?: string
   titleProvider?: string
   manifestTitle?: string
   credential?: { heading: string; usesPartial?: boolean }
@@ -96,6 +98,16 @@ const PROVIDERS: Record<string, ProviderConfig> = {
     credential: { heading: 'Set the Key and Secret in the Clerk Dashboard' },
   },
   'box.mdx': { documentationUrl: 'https://developer.box.com/guides/authentication/oauth2/' },
+  // Identity-only: an OAuth access token isn't available to test with.
+  'chatgpt.mdx': {
+    documentationUrl: 'https://developers.openai.com/siwc/website',
+    accountName: 'ChatGPT account',
+    introProvider: 'Sign in with ChatGPT',
+    introConnector: 'via',
+    protocol: 'OpenID Connect (OIDC)',
+    credential: { heading: STANDARD_CREDENTIAL_HEADING, usesPartial: false },
+    testPartial: '_partials/authentication/test-connection-account-portal',
+  },
   'coinbase.mdx': { documentationUrl: 'https://docs.cdp.coinbase.com/coinbase-app/oauth2-integration/integrations' },
   'discord.mdx': { documentationUrl: 'https://discord.com/developers/docs/topics/oauth2' },
   'dropbox.mdx': {
@@ -231,6 +243,7 @@ export function activeSocialConnectionGuides(manifest: DocsManifest) {
         introProvider,
         protocol: config.protocol ?? 'OAuth',
         setupProvider: config.setupProvider ?? manifestProvider,
+        testPartial: config.testPartial,
         titleProvider: config.titleProvider ?? manifestProvider,
       }
     })
@@ -480,10 +493,11 @@ export function validateSocialConnectionGuide(
 
   const testHeadingIndex = directHeadingIndex(stepChildren, 3, 'Test your connection')
   const testSection = testHeadingIndex === -1 ? [] : sectionChildren(stepChildren, testHeadingIndex)
-  if (!hasInclude(testSection, '_partials/authentication/social-connections/test-your-connection')) {
+  const testPartial = guide.testPartial ?? '_partials/authentication/social-connections/test-your-connection'
+  if (!hasInclude(testSection, testPartial)) {
     issues.push({
       rule: 'test-connection-step',
-      message: 'The <Steps> block must include the standard "Test your connection" heading and partial.',
+      message: `The <Steps> block must include the standard "Test your connection" heading and the ${testPartial} partial.`,
     })
   }
   if (

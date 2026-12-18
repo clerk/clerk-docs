@@ -1,0 +1,84 @@
+---
+title: Add ChatGPT as a social connection
+description: Learn how to allow users to sign up and sign in to your Clerk application with their ChatGPT account using OpenID Connect (OIDC).
+---
+
+<TutorialHero
+  beforeYouStart={[
+    {
+      title: "A Clerk application is required.",
+      link: "/docs/getting-started/quickstart/setup-clerk",
+      icon: "clerk",
+    },
+    {
+      title: "An OpenAI client for Sign in with ChatGPT is required.",
+      link: "https://developers.openai.com/siwc/request-client-id",
+      icon: "user-circle",
+    },
+  ]}
+/>
+
+Enabling OpenID Connect (OIDC) via [Sign in with ChatGPT](https://developers.openai.com/siwc/website) allows your users to sign up and sign in to your Clerk app with their ChatGPT account.
+
+OpenAI currently offers client registration to [select commercial partners](https://developers.openai.com/siwc/request-client-id). Until you publish a client, only members of the OpenAI Platform organization that registered it can sign in with it.
+
+## Configure for your development instance
+
+For _development instances_, Clerk doesn't provide shared ChatGPT credentials. Follow the setup steps below with an OpenAI client for your development instance.
+
+## Configure for your production instance
+
+For _production instances_, repeat the setup steps with a separate OpenAI client.
+
+If ChatGPT is already on the **SSO connections** page, select it there instead of adding a new connection. If you cloned your development instance, sign-in won't work until you add production credentials.
+
+<Steps>
+  ### Enable ChatGPT as a social connection in Clerk
+
+  1. In the Clerk Dashboard, select your instance and navigate to [**SSO connections**](https://dashboard.clerk.com/~/user-authentication/sso-connections).
+  1. Select **Add connection** and select **For all users**.
+  1. Select **ChatGPT** from the provider list.
+  1. Ensure that **Enable for sign-up and sign-in** is toggled on.
+  1. Copy the **Registered callback URL** shown in the connection form. Keep the page open.
+
+  ### Configure the OpenAI client
+
+  1. [Register an OpenAI client](https://developers.openai.com/siwc/request-client-id#1-register-your-client) for this instance. It must be a confidential client (one with a client secret) that uses `client_secret_basic`. For the callback URL, enter the **Registered callback URL** you copied from Clerk, not the callback route in your app.
+
+     If you already have a confidential client for this instance that uses `client_secret_basic`, add the callback URL to it instead. If the client is published, the change takes effect after it's approved and you publish it.
+  1. Save the **Client ID** and **Client Secret** securely. Don't put the client secret in your frontend code.
+
+  ### Set the Client ID and Client Secret in the Clerk Dashboard
+
+  1. In the Clerk Dashboard, enter the OpenAI **Client ID** and **Client Secret** in the ChatGPT connection form.
+  1. Select **Enable connection**. If the connection is already enabled, select **Save** instead.
+
+  ### Test your connection
+
+  <Include src="_partials/authentication/test-connection-account-portal" />
+</Steps>
+
+## Use a custom sign-in UI
+
+Use `oauth_chatgpt` as the strategy in the [custom OAuth redirect flow](/docs/guides/development/custom-flows/authentication/oauth-connections). Clerk handles the redirect to OpenAI and the token exchange. Your app's callback route completes the Clerk sign-in or sign-up. Add the `data-oai-siwc-button` attribute to your custom sign-in button as described in the [OpenAI website integration guide](https://developers.openai.com/siwc/website#1-add-the-sign-in-button).
+
+If your TypeScript SDK doesn't recognize `oauth_chatgpt`, update it to a version that depends on `@clerk/shared` 4.47.0 or later, such as `@clerk/nextjs` 7.10.3, `@clerk/react` 6.19.0, `@clerk/expo` 4.17.0, or `@clerk/tanstack-react-start` 1.7.15. The deprecated `@clerk/clerk-react` and `@clerk/clerk-expo` packages don't include it. To switch to `@clerk/react` or `@clerk/expo`, follow the [Core 3 upgrade guide](/docs/guides/development/upgrading/upgrade-guides/core-3).
+
+## What Clerk requests from OpenAI
+
+Clerk requests the `openid`, `profile`, and `email` scopes, and verifies the user's identity from OpenAI's signed ID token. The connection doesn't support additional scopes or provide an access token, so your app can't use it to access ChatGPT conversations or OpenAI APIs.
+
+## Configure back-channel logout
+
+To let OpenAI end matching Clerk sessions, register your Clerk instance's back-channel logout URL in the OpenAI client's [account security notification settings](https://developers.openai.com/siwc/account-security-notification).
+
+1. Copy the **Registered callback URL** from the ChatGPT connection of the Clerk instance that uses this OpenAI client. Replace `/v1/oauth_callback` with `/v1/oauth_backchannel_logout` to get your back-channel logout URL.
+1. In OpenAI Platform, open [**OAuth apps**](https://platform.openai.com/oauth-apps), select your client, and open **Security notifications**.
+1. Select **Add logout endpoint**, enter your back-channel logout URL, and select **Save endpoint**.
+1. Select **Enable automatic logout** and confirm. If OpenAI requires a review, submit the change, then publish it after it's approved.
+1. Select **Test endpoint**, enter any value for **Test user ID**, and select **Send test**. A `200` response confirms that Clerk accepted the notification. This checks delivery only. It doesn't sign users out.
+
+Clerk verifies OpenAI's signed notifications and ends matching ChatGPT sign-in sessions. A session-specific notification ends only sessions with the corresponding OpenAI session ID. An account-level notification ends the user's matching ChatGPT sessions on that instance, not sessions created with other sign-in methods. Clerk handles the mapping; you don't need to expose the OpenAI session ID in your app or host a separate endpoint.
+
+> [!WARNING]
+> Neither type of notification ends a ChatGPT sign-in session if the user had to verify their email address to finish signing in.

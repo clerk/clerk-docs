@@ -391,6 +391,22 @@ and sign in to your Clerk app with their Example account.`,
     ).toContain('credential-step')
   })
 
+  it('accepts a provider-specific test partial for identity-only connections', () => {
+    const testPartial = '_partials/authentication/test-connection-account-portal'
+    const identityOnlyGuide = { ...guide, testPartial }
+
+    expect(
+      validateSocialConnectionGuide(
+        validGuide.replace('_partials/authentication/social-connections/test-your-connection', testPartial),
+        identityOnlyGuide,
+      ),
+    ).toEqual([])
+    expect(validateSocialConnectionGuide(validGuide, identityOnlyGuide)).toContainEqual({
+      rule: 'test-connection-step',
+      message: expect.stringContaining(testPartial),
+    })
+  })
+
   it('requires the standard test-connection heading and partial', () => {
     expectRule(
       validGuide.replace(

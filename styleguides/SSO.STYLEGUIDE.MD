@@ -65,6 +65,8 @@ These are the guidelines we use to write our SSO guides.
   <Include src="_partials/authentication/social-connections/test-your-connection" />
   ```
 
+  For identity-only connections, where Clerk doesn't expose a provider access token, use the `_partials/authentication/test-connection-account-portal` partial instead. Set `testPartial` to that partial in the provider's entry in `scripts/check-social-connection-guides.ts`.
+
 ## No screenshots: writing copy that references the UI
 
 Screenshots should be used little to none in the docs. The instructions should be explicit and include all necessary details without the need for a visual reference. The instructions should be laid out as numbered lists to make the content more palatable to readers. Links should be added on their first reference.

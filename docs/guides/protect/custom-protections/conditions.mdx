@@ -1,0 +1,298 @@
+---
+title: Conditions and expressions for custom protections
+description: Build conditions in the Visual editor or write them as an expression, and look up the fields, operators, and functions you can use.
+---
+
+The conditions of a [custom protection](/docs/guides/protect/custom-protections/overview) decide which sign-ups or sign-ins it blocks or challenges. Use the **Visual** editor to choose a [field](#fields), an operator, and a value. Use **Expression** to write the same conditions as text, or to write something that [**Visual** can't show](#what-visual-cant-show), such as an IP address range.
+
+## Build conditions in the Visual editor
+
+When you [create a custom protection](/docs/guides/protect/custom-protections/overview#create-a-custom-protection), under **Conditions**, select **Visual**.
+
+In the following example, `example.com` and `example.net` stand in for the domains of two email providers. To match attempts that use either provider and come from a hosting network, add two conditions:
+
+- `email.domain.name` **is any of** `example.com` and `example.net`
+- `ip.asn.type` **is** `hosting`
+
+The operators you can choose depend on the field. To see what each one matches, find its label in the **In Visual** column of [Operators](#operators). Before you use **is not**, see [Missing values](#missing-values).
+
+To add another condition, select **Add condition**. Beside **Match conditions with**, select **and** if an attempt has to match every condition, or **or** if matching one is enough.
+
+To combine some conditions differently from the rest, select **Add group**. For example, you can require one of the two email providers, then add a group that matches either of two network conditions.
+
+Finish or remove every incomplete condition before you save. Otherwise, the protection can match more attempts than you intended, or fewer. What the Dashboard does with an incomplete condition depends on what's missing:
+
+- **It leaves the condition out** when you haven't chosen a field or an operator, when you haven't entered a value for a number or Boolean field, or when **is any of** has no values.
+- **It saves a check for empty text** when you haven't entered a value for a text field. For example, it saves `email.domain.name == ""`.
+
+## Write an expression
+
+An expression describes the conditions as text. It has to be true or false for every attempt, and the protection matches when it's true. The two conditions from the previous section look like this:
+
+```text
+email.domain.name in {"example.com", "example.net"} && ip.asn.type == "hosting"
+```
+
+`email.domain.name` and `ip.asn.type` are fields, and `in { }`, `==`, and `&&` are [operators](#operators). Put text values in double quotes. Numbers, `true`, `false`, and `null` don't need them.
+
+### What Visual can't show {{ id: 'what-visual-cant-show' }}
+
+**Visual** shows conditions that compare a field with one or more values that you enter. The following work in **Expression** only:
+
+- Comparisons between two fields, such as `signup.username == email.local`.
+- [Text functions](#text-functions), [list functions](#list-functions), [IP address ranges](#ip-address-ranges), and [`semver()`](#clerkjs-versions).
+- `!`, and comparisons with `null`.
+- A Boolean field on its own, such as `ip.proxy.is_proxy_24h`, or with `in { }`. To keep it in **Visual**, write `ip.proxy.is_proxy_24h == true`.
+- `&&` and `||` mixed without parentheses. To keep them in **Visual**, add the parentheses.
+- The [condition that lets Testing Tokens through](/docs/guides/protect/custom-protections/overview#let-your-automated-tests-through).
+
+If your expression uses any of these, the Dashboard disables **Visual** for the protection, and you edit it in **Expression**.
+
+### Operators
+
+> [!WARNING]
+> **is not** (`!=`) and `!` can also match attempts where a field has no value. Before you use either, see [Missing values](#missing-values).
+
+| Operator | In Visual | Description | Example |
+| - | - | - | - |
+| `==`, `!=` | **is**, **is not** | Equal to, and not equal to. Text has to match exactly, including upper and lower case. | `ip.geo.country_code == "US"` |
+| `<`, `>` | **less than**, **greater than** | These compare numbers, not text. | `botScore.risk > 0.8` |
+| `<=`, `>=` | **less than or equal to**, **greater than or equal to** | The same comparisons, including the value itself. | `email.domain.ageDays <= 30` |
+| `in { }` | **is any of** | Equal to any of the listed values. | `ip.asn.type in {"hosting", "business"}` |
+| `&&` | **and** | Both sides have to match. | `ip.asn.type == "hosting" && ip.proxy.is_proxy_24h == true` |
+| `\|\|` | **or** | At least one side has to match. `&&` is applied before `\|\|`, so use parentheses when you mix them. | `ip.geo.is_eu == true \|\| ip.geo.country_code == "US"` |
+| `( )` | **Add group** | Groups conditions. | `(ip.geo.is_eu == true \|\| ip.geo.country_code == "US") && botScore.risk > 0.8` |
+| `!` | Not available | Reverses whatever follows it. | `!ip.proxy.is_proxy_24h` |
+
+### Text functions
+
+Call these on a field that holds text. They work in **Expression** only, and they're all case-sensitive.
+
+| Function | Description | Example |
+| - | - | - |
+| `.contains()` | The text includes the value. | `userAgent.raw.contains("HeadlessChrome")` |
+| `.endsWith()` | The text ends with the value. | `email.domain.name.endsWith(".example.com")` |
+| `.length()` | The length of the text, in bytes. | `email.local.length() > 40` |
+| `.matches()` | The text matches a regular expression. | `email.local.matches("^[a-z]+[0-9]{4,}$")` |
+| `.startsWith()` | The text starts with the value. | `email.local.startsWith("test")` |
+| `.toLowerCase()`, `.toUpperCase()` | The text in lower or upper case, to compare without regard to case. | `email.local.toLowerCase() == "admin"` |
+| `.trim()` | The text without whitespace at either end. | `signup.username.trim() == "admin"` |
+
+`.matches()` uses [RE2 syntax](https://github.com/google/re2/wiki/Syntax) and looks for a match anywhere in the text. To match the whole text, start the pattern with `^` and end it with `$`. To match a literal dot, write `[.]`.
+
+### List functions
+
+`ip.anonymizer.types` holds a list of values. A list can't go on the left of `==` or `in`, so use one of these functions. They work in **Expression** only.
+
+| Function | Description | Example |
+| - | - | - |
+| `.contains()` | The list includes the value. | `ip.anonymizer.types.contains("TOR_NODE")` |
+| `.intersects({ })` | The list includes at least one of the listed values. | `ip.anonymizer.types.intersects({"TOR_NODE", "PUBLIC_PROXY"})` |
+| `.size()` | The number of values in the list. | `ip.anonymizer.types.size() > 1` |
+
+An IP address with no labels has no list, so none of these functions match it. To match those addresses, use `ip.anonymizer.is_anonymizer != true`.
+
+### IP addresses and ranges {{ id: 'ip-address-ranges' }}
+
+Use `ip.address` to match specific addresses. This works in **Visual** too:
+
+```text
+ip.address in {"203.0.113.7", "203.0.113.8"}
+```
+
+Use `ip` with `.inCidr()` to match a range, such as a network that a wave of sign-ups comes from. This works in **Expression** only, with IPv4 and IPv6 ranges:
+
+```text
+ip.inCidr("203.0.113.0/24") || ip.inCidr("2001:db8::/32")
+```
+
+### ClerkJS versions
+
+`<` and `>` can't compare text, so they can't order versions on their own. To compare a ClerkJS version, wrap both sides in `semver()` and give the full three-part version. This works in **Expression** only:
+
+```text
+semver(sdk.clerk_js) < semver("6.39.0")
+```
+
+This expression doesn't match a client that reported no version. Before you rely on a version, see the warning under [SDK](#sdk).
+
+## Missing values
+
+Not every attempt has a value for every field. The network of an IP address can be unknown, for example, and so can the age of an email domain. Protect also checks an attempt more than once, so a field can have no value at first and get one later. For example, a sign-up's email fields have no value until it has an email address. The [field tables](#fields) say which fields can have no value.
+
+When a field has no value, comparing it with a value using **is** (`==`) doesn't match. Using **is not** (`!=`) does:
+
+| Condition | When the field has no value |
+| - | - |
+| `ip.asn.type == "isp"` | Doesn't match. The same is true of `<`, `>`, `in`, and the text and list functions. |
+| `ip.asn.type != "isp"` | Matches. |
+| `!email.domain.name.endsWith(".example.com")` | Matches, because `!` reverses a condition that doesn't match. |
+| `botScore.risk != null` | Doesn't match. Comparing with `null` is the exception: it tests whether the field has a value. |
+
+To avoid matching more than you intend, name the values you want instead of the ones you don't. For example, use `ip.asn.type in {"hosting", "business"}` instead of `ip.asn.type != "isp"`.
+
+To require that a field has a value, add a condition such as `botScore.risk != null`. This works for fields that hold text, a number, or a Boolean, but not for lists.
+
+Some text fields read as empty text or as `unknown` instead of having no value. Both count as values, so `!= null` matches them. The field tables say which fields do this.
+
+## Fields
+
+Fields that hold text, a number, or a Boolean (true or false) work in both **Visual** and **Expression**. The other types work in **Expression** only.
+
+### Attempt
+
+Fields that start with `signin` work in sign-in protections only, and fields that start with `signup` work in sign-up protections only.
+
+| Field | Type | Description |
+| - | - | - |
+| `flow.stage` | Text | For advanced use. The step of the sign-up or sign-in that the protection is being checked at. Don't use it in a protection that challenges. See [Limit a block to a step](#steps). |
+| `signin.identifier` | Text | The identifier used to sign in, such as an email address, phone number, or username. Empty when the sign-in has none. |
+| `signin.signin_id` | Text | The ID of the sign-in. It stays the same from start to finish. |
+| `signin.user.banned` | Boolean | True when the user that the identifier belongs to is banned. No value when the sign-in isn't matched to an existing user. |
+| `signin.user.id` | Text | The ID of the user that the identifier belongs to. No value until the sign-in is matched to an existing user. To require one, use `signin.user.id != null`. |
+| `signup.has_password` | Boolean | True when the sign-up has a password. When the sign-up starts, it's true if a password was submitted, before Clerk checks that it's acceptable. Always true or false. |
+| `signup.phone_number` | Text | The phone number on the sign-up. Empty when none was given. |
+| `signup.signup_id` | Text | The ID of the sign-up. It stays the same from start to finish. |
+| `signup.username` | Text | The username on the sign-up. Empty when none was given. |
+
+### Device and browser
+
+The client sends its own `User-Agent` header, so it can claim to be any browser or device.
+
+> [!WARNING]
+> Don't block or challenge on `tls.ja4` alone. It identifies the software that made the connection, not the person, so many real users on the same browser can share one value. Combine it with a condition that describes the abuse, such as `tls.ja4 == "t13d1516h2_8daaf6152771_02713d6af862" && ip.asn.type == "hosting"`.
+
+| Field | Type | Description |
+| - | - | - |
+| `botScore.risk` | Number | How automated the request looks, from `0` (looks human) up to `0.99` (looks automated). No value when no score is available. |
+| `tls.ja4` | Text | The JA4 fingerprint for the client's secure connection, such as `t13d1516h2_8daaf6152771_02713d6af862`. No value when none was captured. |
+| `userAgent.browser.major` | Number | The browser's major version number, such as `146`. No value when unknown. |
+| `userAgent.browser.name` | Text | The browser family from the user agent, such as `Chrome`, `Safari`, `Firefox`, or `Edge`. Headless Chrome reads as `Chrome`. No value when unknown. |
+| `userAgent.device.is_bot` | Boolean | True when the user agent identifies itself as a known bot or crawler. False doesn't mean the client is human. No value when the client sent no `User-Agent` header. |
+| `userAgent.device.type` | Text | The class of device from the user agent: `mobile`, `tablet`, or `desktop`. No value when not recognized. |
+| `userAgent.os.name` | Text | The operating system from the user agent, such as `Windows`, `macOS`, `iOS`, `Android`, or `Linux`. No value when unknown. |
+| `userAgent.raw` | Text | The `User-Agent` header exactly as the client sent it. No value when the client sent none. |
+
+### Email
+
+A sign-up's email fields have no value until it has an email address. A sign-in's email fields come from the identifier that the user enters. If that's a username, `email.address`, `email.canonical`, and `email.local` hold the username, and the other email fields are empty, `unknown`, false, or missing. If it's a phone number, every email field has no value. To match email addresses only, add `email.address.contains("@")`.
+
+| Field | Type | Description |
+| - | - | - |
+| `email.address` | Text | The email address, such as `jane@example.com`. |
+| `email.canonical` | Text | The email address with [provider-specific variations removed](#how-email-canonical-is-built), so different spellings of one mailbox match. |
+| `email.delivery.provider` | Text | Who delivers mail for the address, such as `google_workspace` or `microsoft_365`. For a company's own domain, this is the service that hosts its mail, so it can differ from `email.domain.provider`, and it reads `unknown` until the domain's Domain Name System (DNS) records are known. `unknown` when Clerk doesn't recognize it. |
+| `email.delivery.type` | Text | Where mail to the address ends up, such as a hosted mailbox, a privacy relay, or a temporary inbox. `unknown` when Clerk can't tell. See [the values](#values-for-email-types). |
+| `email.domain.ageDays` | Number | Days since the domain was registered. No value when the age isn't known, which `<` and `>` never match. |
+| `email.domain.apex` | Text | The domain without its subdomains, such as `example.co.uk`. When the domain isn't one that can be registered, this is the whole domain. |
+| `email.domain.dnsEnriched` | Boolean | True when Clerk has looked up the domain's DNS records. It doesn't mean that the lookups got answers: some or all of them can have failed. |
+| `email.domain.enriched` | Boolean | True when registration details were found for the domain. Its age or its registrar can still be missing. |
+| `email.domain.name` | Text | The full domain of the email address, such as `mail.example.co.uk`. |
+| `email.domain.provider` | Text | Who runs the domain, such as `google_gmail`. This is a mail provider, or an organization for its own domain. `unknown` when Clerk doesn't recognize it. |
+| `email.domain.registrar.name` | Text | The registrar that the domain was registered through, such as `GoDaddy.com, LLC`. Empty or no value when it isn't known. |
+| `email.domain.tld` | Text | The ending of the domain, such as `co.uk`. Empty when the domain isn't one that can be registered. |
+| `email.domain.type` | Text | Who the domain belongs to, such as a consumer mail provider, an organization, or a disposable mail service. It describes the domain, not the address. `unknown` when Clerk can't tell. See [the values](#values-for-email-types). |
+| `email.local` | Text | The part of the email address before the `@`, such as `jane`. Empty when nothing comes before the `@`. |
+| `email.mailbox.type` | Text | What the mailbox most likely is, such as a person's main address, a shared role address, or a temporary mailbox. `unknown` when Clerk can't tell. See [the values](#values-for-email-types). |
+
+#### How `email.canonical` is built {{ id: 'how-email-canonical-is-built' }}
+
+Clerk removes variations only for providers whose rules it has verified. For a Gmail address, for example, it removes the dots and anything after a `+`. For any other provider, the part before the `@` keeps its spelling. The domain is in lower case, and an international domain is in its `xn--` form.
+
+#### Values for email types
+
+| Field | Values |
+| - | - |
+| `email.delivery.type` | `hosted_mailbox`, `privacy_relay`, `relay_custom_domain`, `disposable_forwarder`, `temporary_inbox`, `public_inbox`, `automated_endpoint`, `no_delivery`, `unknown` |
+| `email.domain.type` | `consumer_public`, `consumer_isp`, `consumer_privacy`, `organization_enterprise`, `organization_education`, `organization_government`, `organization_nonprofit`, `custom_managed`, `alias_provider`, `disposable_provider`, `infrastructure_mail`, `no_mail`, `unknown` |
+| `email.mailbox.type` | `person_primary`, `person_alias`, `privacy_alias`, `role_shared`, `machine_service`, `temporary_mailbox`, `invalid_no_mail`, `unknown` |
+
+To match a domain that declares it accepts no mail, use `email.domain.type == "no_mail"`.
+
+### Network
+
+| Field | Type | Description |
+| - | - | - |
+| `ip` | IP address | The IP address the request came from. Use it to [match a range](#ip-address-ranges), such as `ip.inCidr("203.0.113.0/24")`. |
+| `ip.address` | Text | The same IP address as text. Use it to match specific addresses, such as `ip.address == "203.0.113.7"`. |
+| `ip.anonymizer.is_anonymizer` | Boolean | True when the IP address has any of the labels in `ip.anonymizer.types`. An address with no labels has no value, rather than false, so **is** `false` doesn't match it. To match those addresses, use **is not** `true`. |
+| `ip.anonymizer.types` | List | The [labels](#values-for-ip-anonymizer-types) the IP address has. No value for an address with no labels. |
+| `ip.asn.id` | Number | The autonomous system number (ASN) of the network that announces the IP address, such as `64500`. No value, or `0`, when the number isn't known. To require a known network, use `ip.asn.id > 0`. |
+| `ip.asn.name` | Text | The name of the organization that runs that network, such as `EXAMPLE-NET`. Empty or no value when the name isn't known. |
+| `ip.asn.type` | Text | The kind of network the IP address belongs to, such as `isp`, `hosting`, `business`, `education`, or `government`. Empty when the network is known but its kind isn't, and no value when the network is unknown. |
+| `ip.geo.country_code` | Text | The two-letter code of the country the IP address is located in, such as `US`. |
+| `ip.geo.is_eu` | Boolean | True when the IP address is located in a European Union (EU) member state. |
+| `ip.proxy.is_proxy_24h` | Boolean | True when the IP address was seen on a proxy network in the last 24 hours. |
+| `ip.proxy.is_proxy_7d` | Boolean | True when the IP address was seen on a proxy network in the last 7 days. |
+
+Both `ip.geo` fields have no value when the address can't be located.
+
+An address that matches an `ip.proxy` field can be an ordinary home or mobile connection, so a match doesn't mean that this person is using a proxy. False can also mean that the address couldn't be checked. Both `ip.proxy` fields can also have no value.
+
+#### Values for `ip.anonymizer.types` {{ id: 'values-for-ip-anonymizer-types' }}
+
+The labels cover more than VPNs and proxies. More can be added over time.
+
+| Group | Values |
+| - | - |
+| VPNs and relays | `COMMERCIAL_VPN`, `ENTERPRISE_VPN`, `FREE_VPN`, `PRIVATE_RELAY` |
+| Proxies and Tor | `DATACENTER_PROXY`, `PUBLIC_PROXY`, `RESIDENTIAL_PROXY`, `TOR_NODE` |
+| Crawlers and other automated services | `AI_CRAWLER`, `INTERNET_SCANNER`, `SEARCH_ENGINE`, `SEO_CRAWLER`, `UPTIME_MONITOR`, `WEB_ARCHIVER`, `WEBHOOK_PROVIDER` |
+
+### Request
+
+| Field | Type | Description |
+| - | - | - |
+| `request.origin` | Text | The `Origin` header the client sent, such as `https://app.example.com`. Empty when it sent none, which legitimate clients often do, so don't treat empty as suspicious. |
+
+### SDK
+
+> [!WARNING]
+> The client controls these fields and can claim any value. Don't let an attempt skip a check because its version is new.
+
+| Field | Type | Description |
+| - | - | - |
+| `sdk.clerk_js` | Text | The ClerkJS version the client reported, such as `6.30.1`. Empty when it reported none, or something that isn't a numbered version. When someone returns from a social or single sign-on (SSO) provider, it's the version reported when the flow started. Compare it with [`semver()`](#clerkjs-versions). |
+| `sdk.kind` | Text | The kind of client making the request, as Clerk reads it. When someone returns from a social provider, it's the kind of client that started the flow. Always set. See [the values](#values-for-sdk-kind). |
+| `sdk.name` | Text | The Clerk SDK the client reported, such as `clerk-js`, `ios`, `android`, or `expo`. Empty when it reported none. |
+
+#### Values for `sdk.kind` {{ id: 'values-for-sdk-kind' }}
+
+| Value | Client |
+| - | - |
+| `browser` | The request sends what a browser sends. |
+| `native` | Any other request to the Frontend API. That includes apps that use a Clerk native SDK, the Chrome Extension SDK on a production instance, and scripts. On a development instance, the Chrome Extension SDK can read as `browser`. |
+| `backend` | Can appear when a sign-up is updated through the Backend API. |
+| `unknown` | Clerk couldn't tell. |
+
+## Limit a block to a step (advanced) {{ id: 'steps' }}
+
+Protect checks a custom protection more than once during a sign-up or sign-in. You don't need a step condition for a block to work, because a protection that blocks stops the attempt the first time its conditions match.
+
+If you know the steps that a sign-up or sign-in goes through, for example because you've built a [custom flow](/docs/guides/development/custom-flows/overview), you can block at one of them only. Add a condition on `flow.stage`. The following expression blocks attempts from hosting networks when they're about to complete:
+
+```text
+flow.stage == "COMPLETION" && ip.asn.type == "hosting"
+```
+
+> [!WARNING]
+> Don't add a step condition to a protection that challenges. Clerk can't show a challenge at every step, so the user might never see it.
+
+An attempt doesn't go through every step, and it can go through some of them more than once.
+
+| Value | Event type | Step |
+| - | - | - |
+| `CREATE` | Both | The sign-up or sign-in starts. |
+| `UPDATE` | Sign-up | The sign-up is updated with more details. |
+| `VERIFICATION_ATTEMPT` | Sign-up | A verification code is accepted, or the user returns from a social provider, an SSO provider, or an email link. |
+| `IDENTIFIED` | Sign-in | The sign-in has been created with an identifier, but without a [first factor](!first-factor) in the same request. |
+| `FIRST_FACTOR_PREPARE` | Sign-in | A first factor is prepared, such as when an email code is requested. |
+| `FIRST_FACTOR_ATTEMPT` | Sign-in | A first factor is accepted, such as a password or a code, or the user returns from a social provider, an SSO provider, or an email link. |
+| `SECOND_FACTOR_PREPARE` | Sign-in | A [second factor](!second-factor) is prepared. |
+| `SECOND_FACTOR_ATTEMPT` | Sign-in | A second factor is accepted, including an email link used as a second factor. |
+| `RESET_PASSWORD` | Sign-in | A new password is submitted during a password reset. |
+| `COMPLETION` | Both | The sign-up or sign-in has everything it needs and is about to complete. |
+
+An incorrect password or code isn't checked, because Clerk rejects it first. A protection limited to one of the `ATTEMPT` steps doesn't act on failed attempts.
+
+Some checks aren't tied to a step, so `flow.stage` is `unknown` for them. `flow.stage != "CREATE"` matches those too, so name the steps you want.

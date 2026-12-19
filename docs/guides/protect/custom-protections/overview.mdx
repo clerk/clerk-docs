@@ -1,0 +1,168 @@
+---
+title: Custom protections
+description: Create your own protections that block or challenge sign-ups and sign-ins, based on conditions you choose.
+---
+
+> [!NOTE]
+> Custom protections require the [Business plan](/pricing) on production instances. You can create and test them on any development instance. Each instance has a limit of 10 custom protections, including disabled ones.
+
+Custom protections allow you to block or challenge sign-ups and sign-ins based on specific criteria across network, email, browser, and request signals.
+
+## Before you create a custom protection {{ id: 'before-you-create-one' }}
+
+Clerk enforces a custom protection as soon as you save it. Create and test it in your development instance before you create it in production.
+
+- **A condition can match more than you expect.** A condition that says what a field isn't, such as `ip.asn.type != "isp"`, also matches every attempt where that field has no value. Name the values you want to match instead. See [Missing values](/docs/guides/protect/custom-protections/conditions#missing-values).
+- **Custom protections check your automated tests.** Clerk's own protections skip an attempt that carries a valid [Testing Token](/docs/guides/development/testing/overview#testing-tokens), but a custom protection doesn't unless you [add a condition for it](#let-your-automated-tests-through).
+- **Network conditions need your visitors' IP addresses.** If you proxy Clerk's Frontend API, every attempt can look like it comes from your proxy. See [If you proxy Clerk's Frontend API](/docs/guides/protect/protections/overview#if-you-proxy-clerks-frontend-api).
+
+### Check that your clients can show a challenge
+
+If you plan to challenge attempts, check every client that your application supports. A user whose client can't show the challenge can't finish signing up or signing in.
+
+- **Prebuilt components** show the challenge for you when your application meets the [requirements](/docs/guides/protect/getting-started#requirements). On a ClerkJS version that can't show it, a sign-in is blocked and a sign-up can't finish.
+- **[Custom flows](!custom-flow)** built with the [`useSignUp()`](/docs/reference/hooks/use-sign-up) and [`useSignIn()`](/docs/reference/hooks/use-sign-in) hooks show the challenge for you when they meet the [requirements for custom flows](/docs/guides/development/custom-flows/authentication/bot-sign-up-protection#requirements).
+- **Native apps** can't show a challenge, because Clerk's native SDKs don't support them yet. Clerk's own protections don't challenge native apps, but a custom protection can.
+- **Chrome Extensions** can't show a challenge, with prebuilt components or with custom flows.
+
+If you have native apps or a Chrome Extension, limit every custom protection that uses **Challenge** to browsers. Combine `sdk.kind == "browser"` with the rest of your conditions using **and**. If the rest uses **or**, keep it together, with **Add group** in the **Visual** editor or with parentheses in an expression:
+
+```text
+sdk.kind == "browser" && (ip.asn.type == "hosting" || ip.proxy.is_proxy_24h == true)
+```
+
+The client controls `sdk.kind`, so anything that doesn't present itself as a browser, including a script, skips the challenge too. See [Native API considerations](/docs/guides/protect/getting-started#native-api-considerations).
+
+On a production instance, Clerk reads requests from the Chrome Extension SDK as `native`, so this condition leaves them out. On a development instance, it can read them as `browser`, so a protection that's limited to browsers can still challenge your extension there, and a challenged user can't continue. Disable the protection while you work on your extension in development. To test the challenge, enable it again and use a browser. Clerk's own protections that challenge sign-ups can still apply to your extension there.
+
+## Create a custom protection
+
+The following example blocks sign-ups that use one of two email providers and come from a hosting network. `example.com` and `example.net` stand in for the providers' domains.
+
+1. In the Clerk Dashboard, navigate to the [**Protections**](https://dashboard.clerk.com/~/protect/protections) page.
+
+1. Select the **Custom** tab, then select **Create**.
+
+1. Under **Basic information**, enter a **Name** of up to 80 characters that says what the protection stops. You can also enter a **Description**.
+
+1. Under **Action**, set the **Event type** to **Sign up**. It decides which fields your conditions can use.
+
+1. Set the **Action** to **Block**. This can still block a real user who uses one of the two email providers and signs up through a company VPN. To let them pass a check instead, select **Challenge** and choose a [**Type**](#challenge).
+
+1. Under **Conditions**, select **Visual** and add two conditions:
+   - `email.domain.name` **is any of** `example.com` and `example.net`
+   - `ip.asn.type` **is** `hosting`
+
+1. Beside **Match conditions with**, select **and**, so that an attempt has to match both.
+
+1. Finish or remove every incomplete condition, and fix any problem that the Dashboard shows.
+
+   > [!WARNING]
+   > The Dashboard can leave an unfinished **Visual** condition out of the protection, or save a text condition with no value as a check for empty text. Either can make the protection match more attempts than you intended, or fewer. To see exactly what will be saved, switch to **Expression**.
+
+1. Select **Save**.
+
+For every field, operator, and function you can use, see [Conditions and expressions](/docs/guides/protect/custom-protections/conditions).
+
+## Test a custom protection
+
+In your development instance, test the protection on each client that your application supports. If a client can't show a challenge, check that the protection doesn't challenge it. A Chrome Extension is the exception, because [Clerk can read its requests as `browser` in development](#check-that-your-clients-can-show-a-challenge).
+
+1. Make a sign-up or sign-in that matches the conditions. Check that Clerk blocks it, or that it shows the challenge and continues once you pass.
+1. Make one that doesn't match, and check that it completes as usual.
+1. Review the [Protect events](/docs/guides/dashboard/logs/application-logs#protect-events) in Application Logs.
+
+You might not be able to match every condition yourself. For example, you might have no way to sign up from a hosting network. To see what the action does, temporarily replace the conditions with one that your test attempts match, such as an email domain you control:
+
+```text
+email.domain.name == "example.com"
+```
+
+If your protection is limited to browsers, keep that condition too. The temporary condition can match earlier or later in the attempt than your own conditions, so what the user sees can differ. When you're done, restore your conditions and repeat step 2.
+
+Custom protections aren't copied when you create a production instance. Once the protection works as you expect, create it again in production.
+
+### Let your automated tests through
+
+A custom protection checks your automated tests like any other attempt. To let an attempt that carries a valid [Testing Token](/docs/guides/development/testing/overview#testing-tokens) skip the protection, switch to **Expression** and add `!assertion("__clerk_testing_token", false)` to your conditions with `&&`:
+
+```text
+email.domain.name in {"example.com", "example.net"} && ip.asn.type == "hosting" && !assertion("__clerk_testing_token", false)
+```
+
+If your conditions use `||`, wrap them in parentheses first, so that the Testing Token condition applies to all of them. **Visual** can't show this condition, so you edit the protection in **Expression** from then on.
+
+Protect looks for the token each time it checks the attempt, so your tests need to send it with every Frontend API request. Clerk's [Playwright](/docs/guides/development/testing/playwright/overview) and [Cypress](/docs/guides/development/testing/cypress/overview) integrations do this for you. To test the protection itself, leave the token out.
+
+## Choose an action
+
+### Block
+
+**Block** stops the sign-up or sign-in. By default, the user sees a general message with a reference code. To show your own message instead, see [Customize the block message](#customize-the-block-message). What the user sees also depends on where the attempt is blocked and your SDK versions, as described in [What blocked users see](/docs/guides/protect/protections/overview#what-blocked-users-see).
+
+### Challenge
+
+**Challenge** asks the user to pass a check before the attempt continues. First, [check that your clients can show a challenge](#check-that-your-clients-can-show-a-challenge).
+
+Under **Type**, select the check:
+
+| Type | What happens |
+| - | - |
+| **Turnstile (default)** | Clerk runs a Cloudflare Turnstile check in the user's browser. Most people pass it without doing anything. Some are asked to select a checkbox to confirm that they're human. There's no puzzle to solve. |
+| **Proof of transfer** | The user's browser uploads and downloads an amount of data that you set. There's nothing for the user to solve. |
+
+For **Proof of transfer**, set an **Upload size** and a **Download size** of up to 64 MB each. Larger sizes cost automated attempts more time and bandwidth, but they also make real people wait longer, most of all on slow connections. To vary a size by attempt, switch from **Size** to **Expression** and write an expression that gives a number of bytes.
+
+Set at least one size above zero. With both at zero, the protection doesn't challenge anyone, and it can keep the challenges below it in the list from running. To stop a protection, [disable it](#change-disable-or-delete-a-custom-protection) instead.
+
+### Customize the block message
+
+To replace the default message, set the **Action** to **Block**, then, under **Advanced settings**, enable **Custom block message**. Prebuilt components show your message on the [full block screen](/docs/guides/protect/protections/overview#what-blocked-users-see) only. Where that screen isn't shown, such as when the block comes later in the attempt, the user sees Clerk's short error message instead.
+
+Write the message for a real user who was blocked by mistake, and tell them what to do next. Don't say what the protection matched, because that tells someone running automated sign-ups what to change. That applies to every field, including **Kind** and **Data**, which a blocked user can read in their browser.
+
+| Field | Description |
+| - | - |
+| **Title** | The heading of the message. Up to 120 characters. |
+| **Description** | The text under the heading. Up to 600 characters. |
+| **Link URL** | A link to show with the message, such as your support page. It must start with `https://` and can be up to 2,000 characters. To pass the attempt's reference code to that page, add `{{trace_id}}` to the URL. |
+| **Link text** | The label of the link. Up to 40 characters. It needs a **Link URL**. |
+| **Kind** | A short tag that a [custom flow](/docs/guides/development/custom-flows/authentication/bot-sign-up-protection#handle-a-block) can act on. Up to 64 letters, digits, dots, underscores, and hyphens, starting with a letter or digit. |
+| **Data** | Extra values for a custom flow, as a flat JSON object with up to 20 keys, such as `{"appeal": true}`. Keys follow the same rules as **Kind**. Each value is text of up to 200 characters, a number, or true or false. |
+
+Text in these fields can't contain line breaks or tabs.
+
+To show the message in other languages, select **Add language** under **Translations**. A blocked user sees the translation that matches their browser's language. A field with no matching translation falls back to the English translation if you added one, then to the field above, and then to the first translation in alphabetical order by language code.
+
+In a [custom flow](!custom-flow), your own code shows the message. See [Handle a block](/docs/guides/development/custom-flows/authentication/bot-sign-up-protection#handle-a-block).
+
+## How Protect applies custom protections
+
+Protect checks a custom protection more than once during a sign-up or sign-in, such as when it starts and when it's about to complete. A protection that blocks stops the attempt the first time its conditions match. A protection that challenges can act later than that, because Clerk can't show a challenge at every point. If you know the steps of these flows well, you can also [limit a block to a step](/docs/guides/protect/custom-protections/conditions#steps).
+
+When more than one protection matches the same attempt:
+
+- **A block applies before a challenge** when both match at the same time. This is true between your own custom protections, and between yours and Clerk's.
+- **The custom protection higher in the list acts** when several with the same action match at the same time. It's also the one recorded in Application Logs. The **Custom** tab lists sign-up and sign-in protections separately. To change the order, drag a protection to a new position.
+- **A passed challenge counts for a few minutes.** During that time, other protections that use the same challenge type don't challenge the attempt again. A protection that uses the other type still can, and protections that block still apply.
+
+## Review blocked and challenged attempts
+
+- **On the Custom tab**, **Volume** shows how many sign-ups or sign-ins each protection blocked or challenged in the last 24 hours. Each attempt counts once.
+- **In [Application Logs](/docs/guides/dashboard/logs/application-logs#protect-events)**, every block and challenge is recorded as a Protect event. Select an event to see [the decision behind it](/docs/guides/dashboard/logs/application-logs#protect-decisions). When the decision is available, it shows the **Custom protection ID** and, if the protection still exists, its name under **Custom protection**.
+- **From a blocked user's reference code**, you can [find the decision](/docs/guides/dashboard/logs/application-logs#find-the-decision-behind-a-reference-code) and see which protection blocked them.
+
+## Change, disable, or delete a custom protection
+
+In the Clerk Dashboard, navigate to the [**Protections**](https://dashboard.clerk.com/~/protect/protections) page. Select the **Custom** tab, then select **Manage** on a protection to open it.
+
+> [!WARNING]
+> You can't move a protection between sign-ups and sign-ins. If you change the **Event type** and confirm, the Dashboard creates a new protection for the other event type and deletes the original. The new one has a new ID, and it's enabled even if the original was disabled. If the Dashboard reports that the change only partly completed, both can be running, so check both lists before you try again.
+
+- **To change it**, edit its settings and select **Save**.
+- **To disable it**, under **Danger zone**, select **Disable**, then confirm. To enable it again, select **Enable** at the top of the page.
+- **To delete it**, under **Danger zone**, select **Delete**, then confirm.
+
+### If your plan doesn't include custom protections
+
+Without the [Business plan](/pricing), you can't create custom protections on a production instance, and selecting **Create** prompts you to upgrade. Custom protections that already exist on the instance keep running. You can still view, disable, or delete them, but you can't edit, reorder, or re-enable them until you upgrade.

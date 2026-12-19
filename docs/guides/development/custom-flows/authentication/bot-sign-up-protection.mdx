@@ -1,51 +1,90 @@
 ---
-title: Handle sign-up challenges in your custom flow
-description: Learn how to ensure your custom sign-up flow works with Challenge suspicious sign-ups.
+title: Handle challenges and blocks in your custom flow
+description: Learn how to ensure that your custom sign-up and sign-in flows can show Clerk's challenges, and how to tell a user that they're blocked.
 sdk: nextjs, astro, chrome-extension, electron, expo, expressjs, js-frontend, fastify, go, nuxt, react, react-router, ruby, tanstack-react-start, vue
 ---
 
-{/* DOCS NOTE: Not needed for iOS and Android: sign-ups from native applications aren't challenged while the Native API is enabled */}
+{/* DOCS NOTE: Not scoped to iOS and Android: Clerk's native SDKs can't show a challenge */}
 
 <Include src="_partials/custom-flows-callout" />
 
-[Challenge suspicious sign-ups](/docs/guides/protect/bot-protection) makes sign-ups that look automated, or that come through VPNs, Tor, or proxies, pass a Cloudflare Turnstile check. Most people pass it without doing anything, and some are asked to complete a CAPTCHA. In a custom sign-up flow, ClerkJS runs that challenge for you, in a dialog over your page, so you don't render anything for it. Your flow does need to meet the [requirements](#requirements): a flow that can't show the challenge can't complete a challenged sign-up. Check them before you turn on **Challenge suspicious sign-ups**, or before you update from legacy bot sign-up protection.
+Clerk's [protections](/docs/guides/protect/protections/overview) can challenge or block a sign-up or a sign-in:
 
-If your application uses [legacy bot sign-up protection](/docs/guides/secure/legacy-bot-protection), see [Legacy bot sign-up protection](#legacy-bot-sign-up-protection).
+- **A challenge** asks the user to pass a check before they continue. ClerkJS shows it for you, in a dialog over your page, so you don't render anything for it.
+- **A block** stops the attempt, and you show the user a message.
+
+Both your sign-up flow and your sign-in flow need to handle these. [Challenge suspicious sign-ups](/docs/guides/protect/bot-protection) challenges sign-ups, and it's on by default for new applications. [Challenge residential proxies](/docs/guides/protect/protections/challenge-residential-proxies) also challenges sign-ups. [Require a minimum ClerkJS version](/docs/guides/protect/protections/require-minimum-clerkjs-version) blocks sign-ups and sign-ins. A [custom protection](/docs/guides/protect/custom-protections/overview) that you create can challenge or block either one.
+
+A flow that can't show a challenge can't complete a challenged sign-up or sign-in. Check the [requirements](#requirements) before you turn on a protection that challenges, or before you update from [legacy bot sign-up protection](/docs/guides/secure/legacy-bot-protection). If your application uses it, see [Legacy bot sign-up protection](#legacy-bot-sign-up-protection).
 
 ## Requirements
 
-Your custom sign-up flow can show the challenge when all of the following are true:
+Your custom flows can show a challenge when all of the following are true:
 
-- **It's built with the [`useSignUp()`](/docs/reference/hooks/use-sign-up) hook** from `@clerk/nextjs` 7 or later, `@clerk/react` 6 or later, `@clerk/react-router` 3 or later, or `@clerk/tanstack-react-start` 1 or later. Flows built with the [legacy API](/docs/guides/development/custom-flows/authentication/legacy/email-password), such as the hooks imported from `@clerk/nextjs/legacy` or `clerk.client.signUp`, and flows built with other SDKs, aren't supported yet.
-- **It loads ClerkJS 6.36.0 or later and `@clerk/ui` 1.38.0 or later.** By default, Clerk's SDKs load the latest versions, so you don't need to do anything. If your application bundles `@clerk/ui` with the `ui` prop, or pins a ClerkJS or `@clerk/ui` version, update it.
-- **It loads Clerk's UI.** ClerkJS uses Clerk's UI to show the challenge. If you've turned off UI prefetching with `prefetchUI={false}` or `NEXT_PUBLIC_CLERK_PREFETCH_UI=false`, turn it back on.
-- **Its Content Security Policy allows the challenge**, the same as for Clerk's prebuilt components. See [Configure Clerk Content-Security-Policy headers](/docs/guides/secure/best-practices/csp-headers).
-- **If it supports OAuth or enterprise SSO, its SSO callback route handles the challenge.** See [OAuth and enterprise SSO sign-ups](#oauth-and-enterprise-sso-sign-ups).
+- **They're built with the [`useSignUp()`](/docs/reference/hooks/use-sign-up) and [`useSignIn()`](/docs/reference/hooks/use-sign-in) hooks.** Flows built with the [legacy API](/docs/guides/development/custom-flows/authentication/legacy/email-password), such as the hooks imported from `@clerk/nextjs/legacy`, `clerk.client.signUp`, or `clerk.client.signIn`, and flows built with other SDKs, aren't supported yet.
+- **They run the [minimum versions](#minimum-versions) or later.**
+- **They load Clerk's UI.** ClerkJS uses Clerk's UI to show the challenge. If you've turned off UI prefetching with `prefetchUI={false}` or `NEXT_PUBLIC_CLERK_PREFETCH_UI=false`, turn it back on.
+- **Your Content Security Policy allows the challenge**, the same as for Clerk's prebuilt components. See [Configure Clerk Content-Security-Policy headers](/docs/guides/secure/best-practices/csp-headers).
+- **If they support OAuth or enterprise single sign-on (SSO), your SSO callback route handles the challenge.** See [OAuth and enterprise SSO](#oauth-and-enterprise-sso).
+- **They run outside a Chrome Extension.** The Chrome Extension SDK can't show a challenge.
 
-A flow that doesn't meet these requirements can't complete a challenged sign-up. How it fails depends on which requirement it misses:
+### Minimum versions
 
-- **The flow can't show the challenge**, because it misses one of the first three requirements. The `signUp` method returns without an error, but the sign-up stays incomplete, with `protect_check` in `signUp.missingFields`.
-- **The challenge can't load**, because the Content Security Policy blocks it. The dialog closes and the `signUp` method returns an `error` with the code `protect_check_script_load_failed`. See [If the challenge isn't completed](#if-the-challenge-isnt-completed).
-- **The SSO callback route can't handle the challenge.** See [OAuth and enterprise SSO sign-ups](#oauth-and-enterprise-sso-sign-ups).
+Start with the version of the Clerk SDK package that you install. The same versions cover sign-ups and sign-ins. If your flows support OAuth or enterprise SSO, use the last column.
 
-What to do depends on which protection your application uses:
+| Package | Minimum version | With OAuth or enterprise SSO |
+| - | - | - |
+| `@clerk/nextjs` | 7.0.0 | 7.10.8 |
+| `@clerk/react` | 6.0.0 | 6.19.5 |
+| `@clerk/react-router` | 3.0.0 | 3.7.9 |
+| `@clerk/tanstack-react-start` | 1.0.0 | 1.7.20 |
 
-- If your application uses [legacy bot sign-up protection](/docs/guides/secure/legacy-bot-protection), don't update until your flow meets these requirements. When you update, the Clerk Dashboard asks you to confirm that you've checked them, and you can't switch back afterward. To see your flow handle a challenge before your users do, [update your development instance first](/docs/guides/secure/legacy-bot-protection#test-in-your-development-instance-first).
-- If **Challenge suspicious sign-ups** is already on and your flow doesn't meet these requirements, update your flow, or turn off the protection until you do.
+By default, these SDKs load the latest compatible versions of ClerkJS and `@clerk/ui`, which meet every minimum on this page. If your application pins either one, or bundles `@clerk/ui` with the `ui` prop, check its version too. To check which ClerkJS version your application runs, open your browser's console and run `window.Clerk.version`.
+
+| Package | Minimum version | With OAuth or enterprise SSO |
+| - | - | - |
+| ClerkJS | 6.36.0 | 6.38.1 |
+| `@clerk/ui` | 1.38.0 | 1.38.0 |
+
+If you pin ClerkJS, other protections can need a later version:
+
+- **Clerk's own protections that block or challenge** need ClerkJS 6.39.0 or later. See the [requirements for Protect](/docs/guides/protect/getting-started#requirements).
+- **[Require a minimum ClerkJS version](/docs/guides/protect/protections/require-minimum-clerkjs-version)** has its own minimum, which is 6.42.3 by default. If it's enabled, it blocks sign-ups and sign-ins from browsers that run an older version.
+
+### If a flow doesn't meet the requirements
+
+What happens to a challenged attempt depends on what's missing:
+
+| What's missing | Sign-up | Sign-in |
+| - | - | - |
+| The flow can't show the challenge, because of its hooks, its versions, or Clerk's UI | The `signUp` method returns without an error, but the sign-up stays incomplete, with `protect_check` in `signUp.missingFields`. | The `signIn` method returns without an error, but `signIn.status` is `'needs_protect_check'`. |
+| ClerkJS is older than 6.25.0, which doesn't support challenges at all | The sign-up stays incomplete, and nothing in `signUp` says why. | Clerk blocks the sign-in. |
+| The Content Security Policy doesn't allow the challenge | The dialog closes, and the `signUp` method returns an `error` with the code `protect_check_script_load_failed` or `protect_check_execution_failed`. | The dialog closes, and the `signIn` method returns an `error` with one of the same codes. |
+
+The redirect methods of the legacy API are an exception. When a sign-in is challenged, `signIn.authenticateWithRedirect()` can throw an error with the code `protect_check_required`.
+
+If your SSO callback route doesn't handle the challenge, see [OAuth and enterprise SSO](#oauth-and-enterprise-sso).
+
+Until your flows meet the requirements:
+
+- If your application uses [legacy bot sign-up protection](/docs/guides/secure/legacy-bot-protection), don't update. When you update, the Clerk Dashboard asks you to confirm that you've checked the requirements, and you can't switch back afterward. To see your flow handle a challenge before your users do, [update your development instance first](/docs/guides/secure/legacy-bot-protection#test-in-your-development-instance-first).
+- If a protection that challenges is already on, disable it until you've updated your flows. That includes **Challenge suspicious sign-ups**, **Challenge residential proxies**, and any custom protection with the **Challenge** action.
 
 > [!IMPORTANT]
 > Before you turn on **Challenge suspicious sign-ups**, the Clerk Dashboard checks your application's ClerkJS version and Content Security Policy. That check can't see how your custom flow is built, so confirm the other requirements yourself.
 
 <If sdk="expo">
   > [!NOTE]
-  > When your Expo app runs as a native application, it makes requests through the [Native API](/docs/guides/protect/getting-started#native-api-considerations). **Challenge suspicious sign-ups** doesn't challenge those sign-ups while the Native API is enabled.
+  > When your Expo app runs as a native application, it makes requests through the [Native API](/docs/guides/protect/getting-started#native-api-considerations), and it can't show a challenge. While the Native API is enabled, Clerk's own protections don't challenge those sign-ups, but a custom protection can. See [Check that your clients can show a challenge](/docs/guides/protect/custom-protections/overview#check-that-your-clients-can-show-a-challenge).
 </If>
 
-## How the challenge appears in your flow
+## How a challenge appears in your flow
 
-When a sign-up is challenged, the `signUp` method you called doesn't return right away. ClerkJS shows the challenge in a dialog over your page, and the method returns once the challenge passes. By then, the `signUp` object is already updated, so your flow continues as it would without the challenge. You don't need to change your code.
+When a sign-up or sign-in is challenged, the `signUp` or `signIn` method you called doesn't return right away. ClerkJS shows the challenge in a dialog over your page, and the method returns once the challenge passes. By then, the `signUp` or `signIn` object is already updated, so your flow continues as it would without the challenge. You don't need to change your code.
 
-Most `signUp` methods that send a request to Clerk can show the challenge, such as [`signUp.password()`](/docs/reference/objects/sign-up-future#password), [`signUp.create()`](/docs/reference/objects/sign-up-future#create), or [`signUp.verifications.sendEmailCode()`](/docs/reference/objects/sign-up-future#verifications-sendemailcode). A user who passes the challenge usually isn't challenged again during the same sign-up.
+With a Cloudflare Turnstile check, most people pass without doing anything. Some are asked to select a checkbox to confirm that they're human. There's no puzzle to solve.
+
+Most methods that send a request to Clerk can show the challenge, such as [`signUp.password()`](/docs/reference/objects/sign-up-future#password), [`signUp.verifications.verifyEmailCode()`](/docs/reference/objects/sign-up-future#verifications-verifyemailcode), [`signIn.password()`](/docs/reference/objects/sign-in-future#password), or [`signIn.emailCode.sendCode()`](/docs/reference/objects/sign-in-future#emailcode-sendcode). A user who passes the challenge usually isn't challenged again during the same sign-up or sign-in.
 
 While the dialog is open, `fetchStatus` is `'fetching'`, so any loading state you show based on it stays visible. Users can't close the dialog.
 
@@ -53,39 +92,126 @@ While the dialog is open, `fetchStatus` is `'fetching'`, so any loading state yo
   <Include src="_partials/sdk-examples-not-available-callout" />
 </If>
 
-The following example shows where the challenge can appear in an email and password sign-up. It's the same code as in the [email and password custom flow](/docs/guides/development/custom-flows/authentication/email-password), with no changes for **Challenge suspicious sign-ups**.
+The following example shows where the challenge can appear when a user signs up or signs in with an email address and password. It's the same code as in the [email and password custom flow](/docs/guides/development/custom-flows/authentication/email-password), with no changes for challenges.
 
-```tsx {{ mark: [[5, 10]] }}
-const handleSubmit = async (formData: FormData) => {
-  const emailAddress = formData.get('email') as string
-  const password = formData.get('password') as string
+<CodeBlockTabs options={['Sign-up', 'Sign-in']}>
+  ```tsx {{ mark: [[5, 10]] }}
+  const handleSubmit = async (formData: FormData) => {
+    const emailAddress = formData.get('email') as string
+    const password = formData.get('password') as string
 
-  // If this sign-up is challenged, ClerkJS shows the challenge in a dialog,
-  // and `signUp.password()` returns once the challenge passes
-  const { error } = await signUp.password({
-    emailAddress,
-    password,
-  })
-  if (error) {
-    // See https://clerk.com/docs/guides/development/custom-flows/error-handling
-    // for more info on error handling
-    console.error(JSON.stringify(error, null, 2))
-    return
+    // If this sign-up is challenged, ClerkJS shows the challenge in a dialog,
+    // and `signUp.password()` returns once the challenge passes
+    const { error } = await signUp.password({
+      emailAddress,
+      password,
+    })
+    if (error) {
+      // See https://clerk.com/docs/guides/development/custom-flows/error-handling
+      // for more info on error handling
+      console.error(JSON.stringify(error, null, 2))
+      return
+    }
+
+    await signUp.verifications.sendEmailCode()
   }
+  ```
 
-  await signUp.verifications.sendEmailCode()
-}
-```
+  ```tsx {{ mark: [[5, 10]] }}
+  const handleSubmit = async (formData: FormData) => {
+    const emailAddress = formData.get('email') as string
+    const password = formData.get('password') as string
+
+    // If this sign-in is challenged, ClerkJS shows the challenge in a dialog,
+    // and `signIn.password()` returns once the challenge passes
+    const { error } = await signIn.password({
+      emailAddress,
+      password,
+    })
+    if (error) {
+      // See https://clerk.com/docs/guides/development/custom-flows/error-handling
+      // for more info on error handling
+      console.error(JSON.stringify(error, null, 2))
+      return
+    }
+
+    // Continue based on `signIn.status`, such as `'complete'` or `'needs_second_factor'`
+  }
+  ```
+</CodeBlockTabs>
 
 ### If the challenge isn't completed
 
-If the challenge can't load or expires before it's completed, or Clerk blocks the sign-up, the dialog closes and the method returns an `error`. The error is also available in `errors.global`. Show the user a message, as described in [Error handling](/docs/guides/development/custom-flows/error-handling).
+If the challenge can't load or expires before it's completed, or Clerk blocks the attempt, the dialog closes and the method returns an `error`. The error is also available in `errors.global` from `useSignUp()` or `useSignIn()`. Show the user a message, as described in [Error handling](/docs/guides/development/custom-flows/error-handling).
 
-If the error's code is `protect_check_script_load_failed`, the challenge couldn't load. Check that your Content Security Policy allows it.
+If the error's code is `protect_check_script_load_failed`, the challenge couldn't load. If it's `protect_check_execution_failed`, the challenge loaded but couldn't finish. For either one, first check that your Content Security Policy allows the challenge.
 
-## OAuth and enterprise SSO sign-ups
+## Handle a block
 
-A sign-up through OAuth or enterprise SSO can be challenged after the user returns from the identity provider, on your SSO callback route. To show the challenge there, handle the callback with the `<HandleSSOCallback />` component, which requires `@clerk/react` 6.17.7 or later (`@clerk/nextjs` 7.9.13 or later).
+When Clerk blocks a request that a `signUp` or `signIn` method makes, the method returns an `error`. One of the errors in `error.errors` has the code `action_blocked`, and its `meta` tells you what to show. A block during the redirect back to your application reaches you differently. See [A block during a redirect](#a-block-during-a-redirect).
+
+Any of the following fields in `meta` can be missing:
+
+- `traceId`: The reference code of the attempt. Show it to the user, so that you can [find the decision behind it](/docs/guides/dashboard/logs/application-logs#find-the-decision-behind-a-reference-code) if they contact you.
+- `title`, `description`, `linkUrl`, and `linkText`: The message to show, if the protection that blocked the attempt has its own. For a custom protection, this is your [custom block message](/docs/guides/protect/custom-protections/overview#customize-the-block-message).
+- `kind` and `data`: The extra values from a custom block message. Use `kind` to decide which of your own screens to show.
+
+Show the text in these fields as plain text, not as HTML. Before you use `linkUrl` in a link, check that it starts with `https://`.
+
+The following example handles a blocked sign-in. A blocked sign-up works the same way.
+
+```tsx
+import { isClerkAPIResponseError } from '@clerk/nextjs/errors'
+
+const { error } = await signIn.password({ emailAddress, password })
+
+if (error && isClerkAPIResponseError(error)) {
+  const blocked = error.errors.find(({ code }) => code === 'action_blocked')
+
+  if (blocked?.meta?.kind === 'contact_support') {
+    // Show your own screen for this kind of block, along with the
+    // reference code in `blocked.meta.traceId`, if there is one
+  } else if (blocked) {
+    // Show the message from `blocked.meta`, or your own message if it has none,
+    // along with the reference code in `blocked.meta?.traceId`, if there is one
+  }
+}
+```
+
+Anyone who's blocked can read `kind` and `data` in their browser. When you set them in the Clerk Dashboard, name what your application should do, such as `contact_support`, not what the protection detected. Don't put anything in `data` that you wouldn't show on screen.
+
+### A block during a redirect
+
+Clerk can also block a sign-up or sign-in during the redirect back to your application. No method returns that error.
+
+When the user returns from an OAuth or enterprise SSO provider, Clerk stores the error on the sign-up or sign-in:
+
+- **For a sign-up**, read `signUp.verifications.externalAccount.error`.
+- **For a sign-in**, read `signIn.firstFactorVerification.error`.
+
+Each one is a single error, not a list. When its `code` is `action_blocked`, its `meta` has the same fields.
+
+Read the error from the attempt that your application started: the sign-up if it called [`signUp.sso()`](/docs/reference/objects/sign-up-future#sso), or the sign-in if it called [`signIn.sso()`](/docs/reference/objects/sign-in-future#sso). Clerk doesn't tell your callback route which one that was, and an error from an earlier attempt can still be on the other one.
+
+- The examples that use `<HandleSSOCallback />` in the [OAuth connections](/docs/guides/development/custom-flows/authentication/oauth-connections) and [enterprise connections](/docs/guides/development/custom-flows/authentication/enterprise-connections) custom flow guides start the redirect with `signIn.sso()`, so read the sign-in.
+- If your application calls both, give each one its own callback route. Or add a query parameter of your own, such as `flow=sign-up`, to the `redirectCallbackUrl` that you pass to `sso()`. On your callback route, read that parameter.
+
+`<HandleSSOCallback />` doesn't pass this error to the functions it calls. After some blocked sign-ins, it calls none of them, and the user stays on your callback route. So check for the error on your callback route once Clerk has loaded, and show the message there instead of rendering the component.
+
+If you pass `popup` to `sso()`, Clerk doesn't open your callback route. Check for the error after `sso()` returns instead, on the same sign-up or sign-in.
+
+The component can also create a sign-up or sign-in for the user, such as a sign-up for someone who doesn't have an account yet. If Clerk blocks that request, the error is in `errors.global` from `useSignUp()` or `useSignIn()` on the page that the component sends the user to.
+
+When Clerk blocks an attempt as the user opens an [email link](/docs/guides/development/custom-flows/authentication/email-links), the `action_blocked` error doesn't reach either page of your flow:
+
+- **On your verification page**, Clerk adds `__clerk_status=failed` to the URL and doesn't create a session. Without `__clerk_created_session` in the URL, `signUp.verifications.emailLinkVerification` and `signIn.emailLink.verification` are `null`. Check the `__clerk_status` query parameter before you show a loading message. When it's `failed`, show a general message.
+- **On the page that sent the link**, `signUp.verifications.waitForEmailLinkVerification()` or `signIn.emailLink.waitForVerification()` returns without an error. The sign-up or sign-in stays incomplete and doesn't say why, so let the user start again from that page.
+
+See [Error handling](/docs/guides/development/custom-flows/error-handling) for how to read the other errors that a custom flow returns.
+
+## OAuth and enterprise SSO
+
+A sign-up or sign-in through OAuth or enterprise SSO can be challenged after the user returns from the identity provider, on your SSO callback route. To show the challenge there, handle the callback with the `<HandleSSOCallback />` component. It handles both sign-ups and sign-ins, and it needs the OAuth and enterprise SSO versions in [Minimum versions](#minimum-versions).
 
 ```tsx {{ filename: 'app/sso-callback/page.tsx' }}
 'use client'
@@ -121,9 +247,14 @@ export default function Page() {
 }
 ```
 
-If the challenge isn't completed, `<HandleSSOCallback />` calls `navigateToSignUp`, and the error is available in `errors.global` from `useSignUp()`. Show the user a message on your sign-up page, as described in [If the challenge isn't completed](#if-the-challenge-isnt-completed). If your application pins a ClerkJS version, the error is only reported with ClerkJS 6.38.1 or later.
+If the challenge isn't completed, `<HandleSSOCallback />` sends the user back to your own page, where you show them a message:
 
-If your callback route uses [`<AuthenticateWithRedirectCallback />`](/docs/reference/components/control/authenticate-with-redirect-callback) instead, a challenged sign-up is sent to your sign-up URL to complete the challenge. That works only if the page at your sign-up URL renders the [`<SignUp />`](/docs/reference/components/authentication/sign-up) component.
+- **For a sign-up**, it calls `navigateToSignUp`, and the error is available in `errors.global` from `useSignUp()`.
+- **For a sign-in**, it calls `navigateToSignIn`, and the error is available in `errors.global` from `useSignIn()`.
+
+If Clerk blocks the attempt instead, see [A block during a redirect](#a-block-during-a-redirect).
+
+If your callback route uses [`<AuthenticateWithRedirectCallback />`](/docs/reference/components/control/authenticate-with-redirect-callback) instead, it sends a challenged user to your sign-up or sign-in URL by default to complete the challenge. For Clerk to show the challenge there, the page at that URL has to render the [`<SignUp />`](/docs/reference/components/authentication/sign-up) or [`<SignIn />`](/docs/reference/components/authentication/sign-in) component.
 
 The [OAuth connections](/docs/guides/development/custom-flows/authentication/oauth-connections) and [enterprise connections](/docs/guides/development/custom-flows/authentication/enterprise-connections) custom flow guides build their callback route with `<HandleSSOCallback />`.
 
@@ -140,8 +271,8 @@ Legacy bot sign-up protection renders a CAPTCHA widget in your sign-up form, so 
 
   1. In the Clerk Dashboard, navigate to the [**Protections**](https://dashboard.clerk.com/~/protect/protections) page under **Protect**.
   1. In the **Bot sign-up protection** row, check the **Status**. The row is tagged **Legacy** when the [update](/docs/guides/secure/legacy-bot-protection#update-to-challenge-suspicious-sign-ups) is available for your application.
-     - If **Inactive**, select the settings icon at the end of the row. In the dialog, toggle on **Enable**, then select **Save**.
-     - If **Active**, legacy bot sign-up protection is already enabled and no action is required. To disable it, select the settings icon, toggle off **Enable**, then select **Save**.
+     - If **Disabled**, select the settings icon at the end of the row. In the dialog, toggle on **Enable**, then select **Save**.
+     - If **Enabled**, legacy bot sign-up protection is already on. To turn it off, select the settings icon, toggle off **Enable**, then select **Save**.
 
   <If is="llm">
     <Include src="_partials/ai/plugin-agent-setup" />

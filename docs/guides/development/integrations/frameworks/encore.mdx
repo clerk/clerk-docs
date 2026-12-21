@@ -1,6 +1,6 @@
 ---
 title: Integrate Encore with Clerk
-description: Learn how to integrate Clerk for secure authentication and user management into your Encore backend application.
+description: Learn how to verify Clerk session tokens at an Encore gateway and protect an Express route with the Encore Cloud SDK.
 ---
 
 <TutorialHero
@@ -11,154 +11,183 @@ description: Learn how to integrate Clerk for secure authentication and user man
       icon: "clerk",
     },
     {
-      title: "Create an Encore app",
-      link: "https://encore.dev/docs/ts/quick-start",
+      title: "Install the Encore CLI",
+      link: "https://encore.dev/docs/installation",
       icon: "cog-6-teeth",
     },
   ]}
 />
 
-[Encore](https://encore.dev) is an open source backend framework for TypeScript with built-in infrastructure automation and observability.
+The [Encore Cloud SDK v2](https://encore.dev/docs/quick-start) works with the API framework you choose. This tutorial uses TypeScript and Express to protect a `GET /user/profile` route. An Encore gateway verifies the Clerk [session token](!session-token) and passes the signed-in user's ID to the route.
 
-This tutorial outlines how to integrate Clerk's authentication into your Encore backend application, allowing you to manage user authentication and sessions securely. This guide uses TypeScript and Encore's built-in auth handler pattern.
+You'll need Node.js 22.18 or later. To test a signed-in request, use a frontend with Clerk installed, such as the [React quickstart](/docs/react/getting-started/quickstart). The example uses `http://localhost:5173`. Replace it with your frontend's origin in both the gateway configuration and the token verification code.
 
 <Steps>
-  ## Install `@clerk/backend`
+  ## Set up your backend
 
-  `@clerk/backend` is a wrapper around the [Backend API](/docs/reference/backend-api){{ target: '_blank' }} that makes it easier to interact with the API **for JavaScript environments**. It provides utilities to verify [session tokens](!session-token) and manage users.
+  To start a new project, run the following commands. If you have an Express app that uses ES modules, start in its root directory and skip this first block.
 
-  Run the following command to install the SDK:
+  ```sh {{ filename: 'terminal' }}
+  mkdir clerk-encore && cd clerk-encore
+  npm init -y
+  npm pkg set type=module
+  npm install express@5
+  npm install -D @types/express@5 @types/node
+  ```
+
+  Install Clerk's JavaScript Backend SDK and the Encore Cloud SDK.
 
   ```npm
-  npm install @clerk/backend
+  npm install @clerk/backend @encore.dev/sdk
   ```
 
-  ## Set your Clerk API keys
+  Initialize Encore in your project. Skip this command if you already have an `encore.app.json` file.
 
-  1. Copy your [Secret Key](!secret-key). If you don't have a copy, in the Clerk Dashboard, add a new one on the [**API keys**](https://dashboard.clerk.com/~/api-keys) page. That page only shows it once.
-  1. Encore provides built-in [secrets management](https://encore.dev/docs/ts/primitives/secrets) to securely store sensitive values. Add your key to Encore's secrets with the following command:
-
-     ```bash {{ filename: 'terminal' }}
-     encore secret set --dev ClerkSecretKey
-     ```
-
-  > [!TIP]
-  > When you deploy your Encore app, you can set a different value for production to keep your keys secure.
-  >
-  > ```bash {{ filename: 'terminal' }}
-  > encore secret set --prod ClerkSecretKey
-  > ```
-
-  ## Create a Clerk client
-
-  1. Create an `auth` folder.
-  1. In the `auth` folder, create a `clerk.ts` file.
-  1. In your `clerk.ts` file, configure the Clerk client using the Clerk [Secret Key](!secret-key) you set, using [`createClerkClient`](/docs/reference/backend/overview) from `@clerk/backend`:
-
-  ```ts {{ filename: 'auth/clerk.ts' }}
-  import { createClerkClient } from '@clerk/backend'
-  import { secret } from 'encore.dev/config'
-
-  const clerkSecretKey = secret('ClerkSecretKey')
-
-  export const clerk = createClerkClient({
-    secretKey: clerkSecretKey(),
-  })
+  ```sh {{ filename: 'terminal' }}
+  encore app init
   ```
 
-  ## Create an auth handler
+  ## Configure the gateway
 
-  Encore has a built-in auth handler pattern for protecting endpoints. In the `auth` folder, create a `handler.ts` file and copy and paste the following code. This is the auth handler that verifies Clerk [session tokens](!session-token) using the [`verifyToken()`](/docs/reference/backend/verify-token) function and makes authenticated user data available to your endpoints:
+  Create a `gateway` directory with the following service configuration. The `gateway` section lets the `api` service run middleware before forwarding requests. The local CORS policy allows your frontend to send the `Authorization` header.
 
-  > [!WARNING]
-  > For optimal performance and to avoid rate limiting, it's recommended to use the [`useUser()`](/docs/reference/hooks/use-user) hook on the client-side when possible. Only use `getUser()` when you specifically need user data in a server context.
+  ```json {{ filename: 'gateway/encore.service.json' }}
+  {
+    "name": "api",
+    "lang": "typescript",
+    "entry": "main.ts",
+    "gateway": {
+      "cors": {
+        "local": {
+          "allow_origins_with_credentials": ["http://localhost:5173"]
+        }
+      }
+    }
+  }
+  ```
 
-  ```ts {{ filename: 'auth/handler.ts', collapsible: true }}
-  import { APIError, Gateway, Header } from 'encore.dev/api'
-  import { authHandler } from 'encore.dev/auth'
+  ## Verify Clerk session tokens
+
+  In `gateway/main.ts`, use [`verifyToken()`](/docs/reference/backend/verify-token) to verify the bearer token for requests under `/user`. Set `authorizedParties` to the origins you trust to issue requests. The middleware rejects requests with missing or invalid tokens. It also rejects [pending sessions](/docs/guides/sessions/session-tokens).
+
+  Store the verified user ID in a [Request Context field](https://encore.dev/docs/authentication) so your route can read it without making a separate request to Clerk.
+
+  ```ts {{ filename: 'gateway/main.ts' }}
   import { verifyToken } from '@clerk/backend'
-  import { secret } from 'encore.dev/config'
-  import { clerk } from './clerk'
+  import { secret } from '@encore.dev/sdk/config'
+  import * as gateway from '@encore.dev/sdk/gateway'
+  import { Field } from '@encore.dev/sdk/reqctx'
 
   const clerkSecretKey = secret('ClerkSecretKey')
+  const currentUser = new Field<{ id: string }>('user')
 
-  interface AuthParams {
-    authorization: Header<'Authorization'>
+  class ClerkAuth implements gateway.Middleware {
+    match = gateway.match.pathPrefix('/user')
+
+    async onRequest(req: gateway.Request) {
+      const header = req.header('authorization') ?? ''
+      const token = header.startsWith('Bearer ') ? header.slice(7).trim() : ''
+
+      if (!token) {
+        return gateway.reject(gateway.ErrCode.Unauthenticated, 'Missing session token')
+      }
+
+      try {
+        const claims = await verifyToken(token, {
+          secretKey: clerkSecretKey(),
+          authorizedParties: ['http://localhost:5173'],
+        })
+
+        if (!claims.sub || !claims.sid || claims.sts === 'pending') {
+          return gateway.reject(gateway.ErrCode.Unauthenticated, 'Invalid session')
+        }
+
+        req.set(currentUser, { id: claims.sub })
+      } catch {
+        return gateway.reject(gateway.ErrCode.Unauthenticated, 'Invalid session token')
+      }
+    }
   }
 
-  export interface AuthData {
-    userID: string
-    email: string
+  await gateway.serve(new ClerkAuth())
+  ```
+
+  ## Set your Clerk Secret Key
+
+  Copy the development [Secret Key](!secret-key) for the Clerk application your frontend uses. If you need a new key, create one on the [**API keys**](https://dashboard.clerk.com/~/api-keys) page in the Clerk Dashboard. Copy it when it's displayed.
+
+  Run the following command from the project root and paste the key when prompted. The `api.` prefix scopes the secret to the gateway service. Keep the local `secrets.user.toml` file out of version control.
+
+  ```sh {{ filename: 'terminal' }}
+  encore secret set api.ClerkSecretKey
+  ```
+
+  ## Protect the profile route
+
+  Create a `users` directory and expose `/user/profile` through the `api` gateway. If you already have an Express service, add this route to its `expose` list and use your existing entry point.
+
+  ```json {{ filename: 'users/encore.service.json' }}
+  {
+    "name": "users",
+    "lang": "typescript",
+    "entry": "server.ts",
+    "api": {
+      "specs": [{ "name": "users", "type": "http", "prefix": "/" }],
+      "expose": [{ "gateway": "api", "path": "/user/profile" }]
+    }
   }
-
-  export const auth = authHandler<AuthParams, AuthData>(async (params) => {
-    const token = params.authorization?.replace('Bearer ', '')
-
-    if (!token) {
-      throw APIError.unauthenticated('Missing session token')
-    }
-
-    try {
-      const payload = await verifyToken(token, {
-        secretKey: clerkSecretKey(),
-        // Optional: restrict allowed origins to prevent subdomain cookie leakage
-        // Replace with your authorized parties
-        authorizedParties: ['http://localhost:3001', 'https://example.com'],
-      })
-
-      const userId = payload.sub
-
-      if (!userId) {
-        throw new Error('No user ID in session token')
-      }
-
-      const user = await clerk.users.getUser(userId)
-
-      return {
-        userID: user.id,
-        email:
-          user.emailAddresses.find((e) => e.id === user.primaryEmailAddressId)?.emailAddress || '',
-      }
-    } catch (err) {
-      throw APIError.unauthenticated('Invalid session token')
-    }
-  })
-
-  export const gateway = new Gateway({
-    authHandler: auth,
-  })
   ```
 
-  ## Protect your routes using `getAuthData()`
+  In your Express route, use `Field.named()` to read the same `user` field the gateway set. If you're adding this route to an existing app, keep your other routes and middleware and replace `app.listen()` with `await run(app)`.
 
-  This endpoint gets the authenticated user's profile information. The `auth: true` option protects the endpoint, allowing only authenticated requests to access it. The `getAuthData()` function retrieves the authenticated user's data from the auth handler. Learn more about authentication in [Encore documentation](https://encore.dev/docs/ts/develop/auth).
+  ```ts {{ filename: 'users/server.ts' }}
+  import { run } from '@encore.dev/sdk'
+  import { Field } from '@encore.dev/sdk/reqctx'
+  import express from 'express'
 
-  ```ts {{ filename: 'user/profile.ts' }}
-  import { api } from 'encore.dev/api'
-  import { getAuthData } from '~encore/auth'
+  const currentUser = Field.named<{ id: string }>('user')
+  const app = express()
 
-  export const getProfile = api(
-    { expose: true, auth: true, method: 'GET', path: '/user/profile' },
-    async () => {
-      const auth = getAuthData()!
+  app.get('/user/profile', (_req, res) => {
+    const user = currentUser.get()
+    if (!user) {
+      res.sendStatus(401)
+      return
+    }
 
-      return {
-        userId: auth.userID,
-        email: auth.email,
-      }
-    },
-  )
+    res.json({ userId: user.id })
+  })
+
+  await run(app)
   ```
 
-  ## Run your project
+  ## Test the route locally
 
-  Start your Encore app with the following command:
+  Start Encore from the project root.
 
-  ```bash
+  ```sh {{ filename: 'terminal' }}
   encore run
   ```
 
-  Open the local development dashboard at [http://localhost:9400](http://localhost:9400) in your browser to view traces for all requests, including auth handler execution.
+  In another terminal, call the route without a token. You should receive `401 Unauthorized`.
+
+  ```sh {{ filename: 'terminal' }}
+  curl -i http://api.localhost:4000/user/profile
+  ```
+
+  Sign in to your frontend. In the browser console on that page, use Clerk's `getToken()` method to send a session token to the gateway. The response should contain your Clerk user ID.
+
+  ```js
+  const token = await window.Clerk.session.getToken()
+  const response = await fetch('http://api.localhost:4000/user/profile', {
+    headers: { Authorization: 'Bearer ' + token },
+  })
+  console.log(response.status, await response.json())
+  ```
 </Steps>
 
-If you want to add more to your Clerk + Encore integration, such as database integration, webhooks, or Organizations, check out this advanced [Clerk + Encore tutorial](https://encore.dev/blog/clerk-tutorial) guide.
+## Next steps
+
+To deploy to your own [AWS account](https://encore.dev/docs/platform/deploy/aws) or [Google Cloud project](https://encore.dev/docs/platform/deploy/gcp), configure the [secret](https://encore.dev/docs/ts/primitives/secrets) for each environment with `encore secret set --env <environment> api.ClerkSecretKey`. Use the matching Clerk instance for each environment. Set `gateway.cors.allow_origins_with_credentials` and `authorizedParties` to your deployed frontend's origin and call the deployed gateway URL from your frontend.
+
+For an example that stores user preferences in PostgreSQL, see [Encore's Clerk tutorial](https://encore.dev/blog/clerk-tutorial).

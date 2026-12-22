@@ -25,7 +25,7 @@ You'll need Node.js 22.18 or later. To test a signed-in request, use a frontend 
 <Steps>
   ## Set up your backend
 
-  To start a new project, run the following commands. If you have an Express app that uses ES modules, start in its root directory and skip this first block.
+  For a new project, run the following commands. For an existing TypeScript Express app that uses ES modules, skip this block and start in the directory that contains `package.json`.
 
   ```sh {{ filename: 'terminal' }}
   mkdir clerk-encore && cd clerk-encore
@@ -49,7 +49,9 @@ You'll need Node.js 22.18 or later. To test a signed-in request, use a frontend 
 
   ## Configure the gateway
 
-  Create a `gateway` directory with the following service configuration. The `gateway` section lets the `api` service run middleware before forwarding requests. The local CORS policy allows your frontend to send the `Authorization` header.
+  Create a `gateway` directory next to `encore.app.json`. The `api` service checks requests before it forwards them to Express. The local CORS policy allows your frontend to send the `Authorization` header.
+
+  Encore doesn't allow nested services. If your Express entry point is at the project root, move it and its service configuration into a directory such as `src/` and adjust the imports. For `src/server.ts`, the two services use `src/encore.service.json` and `gateway/encore.service.json`.
 
   ```json {{ filename: 'gateway/encore.service.json' }}
   {
@@ -124,7 +126,7 @@ You'll need Node.js 22.18 or later. To test a signed-in request, use a frontend 
 
   ## Protect the profile route
 
-  Create a `users` directory and expose `/user/profile` through the `api` gateway. If you already have an Express service, add this route to its `expose` list and use your existing entry point.
+  For a new project, create a `users` directory alongside `gateway`. For an existing app, put the service configuration next to your Express entry point and set `entry` to its filename. If that service already has an `encore.service.json`, add the `/user/profile` rule to `api.expose` and keep your other routes.
 
   ```json {{ filename: 'users/encore.service.json' }}
   {
@@ -151,7 +153,7 @@ You'll need Node.js 22.18 or later. To test a signed-in request, use a frontend 
   app.get('/user/profile', (_req, res) => {
     const user = currentUser.get()
     if (!user) {
-      res.sendStatus(401)
+      res.status(401).json({ error: 'Missing user context' })
       return
     }
 
@@ -169,7 +171,7 @@ You'll need Node.js 22.18 or later. To test a signed-in request, use a frontend 
   encore run
   ```
 
-  In another terminal, call the route without a token. You should receive `401 Unauthorized`.
+  In another terminal, call the route without a token. The gateway should return `401 Unauthorized` with the message `Missing session token`. If Encore printed a different port, use it in both requests.
 
   ```sh {{ filename: 'terminal' }}
   curl -i http://api.localhost:4000/user/profile
@@ -190,4 +192,8 @@ You'll need Node.js 22.18 or later. To test a signed-in request, use a frontend 
 
 To deploy to your own [AWS account](https://encore.dev/docs/platform/deploy/aws) or [Google Cloud project](https://encore.dev/docs/platform/deploy/gcp), configure the [secret](https://encore.dev/docs/ts/primitives/secrets) for each environment with `encore secret set --env <environment> api.ClerkSecretKey`. Use the matching Clerk instance for each environment. Set `gateway.cors.allow_origins_with_credentials` and `authorizedParties` to your deployed frontend's origin and call the deployed gateway URL from your frontend.
 
-For an example that stores user preferences in PostgreSQL, see [Encore's Clerk tutorial](https://encore.dev/blog/clerk-tutorial).
+For a separate example with PostgreSQL and Clerk webhooks, see the [Clerk service template](https://github.com/encoredev/examples/tree/cloud-sdk/services/typescript-clerk). It uses Bun and verifies tokens in the service. With Bun installed, run the following command from an Encore app, then follow `profiles/README.md` to configure the keys and webhook endpoint.
+
+```sh {{ filename: 'terminal' }}
+encore service new profiles --template typescript-clerk
+```
